@@ -1,0 +1,216 @@
+"""Main HMI screen.
+
+Layout (ISA-101: fixed, consistent positions; most important info top-left):
+
+  +---------------------------------------------------------------------+
+  | HEADER: title | LINK | ARM NAMESPACE | ARM STATE | FAULT | DATE/TIME|
+  | ALARM BANNER (most important unacked alarm)            [ACK ALL]    |
+  +------------------------------------------+--------------------------+
+  | CAMERA (sensor_msgs/Image from vision)   | ROS 2 CONNECTION         |
+  |                                          | PROCESS VALUES           |
+  +------------------------------------------+ MANUAL CONTROL           |
+  | END-EFFECTOR SCHEMATIC (top | side)      |                          |
+  +------------------------------------------+--------------------------+
+  | ALARMS / EVENT JOURNAL                              | E-STOP | RESET |
+  +---------------------------------------------------------------------+
+"""
+from __future__ import annotations
+
+from PyQt5.QtCore import Qt
+from PyQt5.QtGui import QKeySequence
+from PyQt5.QtWidgets import (QApplication, QHBoxLayout, QMainWindow, QPushButton, QShortcut,
+                             QSplitter, QVBoxLayout, QWidget)
+
+from . import config as C
+from . import kinematics as K
+from .alarms import AlarmManager, Priority
+from .arm_link import ArmLink, LinkState
+from .camera import FrameSource, NullCameraSource
+from .protocol import Ack, Telemetry
+from .widgets.alarm_banner import AlarmBanner
+from .widgets.alarm_table import AlarmTable
+from .widgets.camera_view import CameraView
+from .widgets.connection_panel import ConnectionPanel
+from .widgets.control_panel import ControlPanel
+from .widgets.header_bar import HeaderBar
+from .widgets.process_panel import ProcessPanel
+from .widgets.workspace_view import WorkspaceView
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, link: ArmLink, camera: FrameSource | None = None):
+        super().__init__()
+        self.setWindowTitle("RRR Arm — Smart Warehouse HMI (ROS 2)")
+        self.resize(1500, 920)
+
+        self.alarms = AlarmManager(self)
+        self.link = link
+        self._last_state = None
+
+        # ---------------------------------------------------------------- widgets
+        self.header = HeaderBar()
+        self.banner = AlarmBanner(self.alarms)
+        self.camera_view = CameraView()
+        self.workspace = WorkspaceView()
+        self.conn = ConnectionPanel()
+        self.conn.set_namespace(link.namespace)
+        self.process = ProcessPanel()
+        self.control = ControlPanel(self.link, self.alarms)
+        self.alarm_table = AlarmTable(self.alarms)
+
+        self.estop_btn = QPushButton("E-STOP")
+        self.estop_btn.setObjectName("estop")
+        self.estop_btn.setToolTip("Software emergency stop (latched). Does NOT replace the hardware "
+                                  "E-stop on the servo supply.")
+        self.estop_btn.setMinimumWidth(170)
+        self.reset_btn = QPushButton("RESET")
+        self.reset_btn.setToolTip("Reset fault / release E-STOP (after the cause is cleared)")
+        self.reset_btn.setMinimumHeight(40)
+
+        # ---------------------------------------------------------------- layout
+        left = QSplitter(Qt.Vertical)
+        left.addWidget(self.camera_view)
+        left.addWidget(self.workspace)
+        left.setStretchFactor(0, 3)
+        left.setStretchFactor(1, 2)
+
+        right = QWidget()
+        rl = QVBoxLayout(right)
+        rl.setContentsMargins(0, 0, 0, 0)
+        rl.addWidget(self.conn)
+        rl.addWidget(self.process)
+        rl.addWidget(self.control, 1)
+        right.setMinimumWidth(430)
+        right.setMaximumWidth(520)
+
+        body = QHBoxLayout()
+        body.addWidget(left, 1)
+        body.addWidget(right)
+
+        safety = QVBoxLayout()
+        safety.addWidget(self.estop_btn, 1)
+        safety.addWidget(self.reset_btn)
+        bottom = QHBoxLayout()
+        bottom.addWidget(self.alarm_table, 1)
+        bottom.addLayout(safety)
+
+        bottom_w = QWidget()
+        bottom_w.setLayout(bottom)
+        bottom_w.setFixedHeight(190)
+
+        central = QWidget()
+        v = QVBoxLayout(central)
+        v.setContentsMargins(6, 0, 6, 6)
+        v.setSpacing(6)
+        v.addWidget(self.header)
+        v.addWidget(self.banner)
+        v.addLayout(body, 1)
+        v.addWidget(bottom_w)
+        self.setCentralWidget(central)
+
+        # ---------------------------------------------------------------- wiring
+        self.conn.namespace_requested.connect(self._set_namespace)
+        self.link.graph_changed.connect(self.conn.set_nodes)
+        self.link.state_changed.connect(self._on_link_state)
+        self.link.telemetry.connect(self._on_telemetry)
+        self.link.ack.connect(self._on_ack)
+        self.link.controllers_changed.connect(lambda n: self.alarms.set_condition(
+            "MULTI_CONTROLLER", n > 1,
+            f"{n} arm controllers publish on {self.link.endpoint} (ESP32 + simulator?) — data unreliable",
+            Priority.HIGH))
+
+        self.banner.ack_all_clicked.connect(self.alarms.ack_all)
+        self.estop_btn.clicked.connect(self._estop)
+        self.reset_btn.clicked.connect(self._reset)
+
+        QShortcut(QKeySequence(Qt.Key_Escape), self, activated=self._stop_key)
+        QShortcut(QKeySequence(Qt.Key_F9), self, activated=self.alarms.ack_all)
+        QApplication.instance().applicationStateChanged.connect(self._on_app_state)
+
+        # camera: ROS image topic from the vision node (empty until it exists)
+        self.camera = camera or NullCameraSource()
+        self.camera_view.attach(self.camera)
+        self.camera.markers_ready.connect(self.workspace.set_markers)
+        self.camera.start()
+
+        self.alarms.log("SYSTEM", f"HMI started, waiting for arm on {self.link.endpoint}")
+        self._on_link_state(self.link.state)
+
+    # ---------------------------------------------------------------- connection
+    def _set_namespace(self, ns: str):
+        self.alarms.log("OPERATOR", f"Arm namespace -> /{ns.strip('/')}")
+        self.link.set_namespace(ns)
+        self.conn.set_namespace(self.link.namespace)
+        self._on_link_state(self.link.state)
+
+    def _on_link_state(self, state: str):
+        self.header.set_link(state, self.link.endpoint)
+        online = state == LinkState.CONNECTED
+        self.alarms.log("SYSTEM", f"Link {state} ({self.link.endpoint})")
+
+        self.alarms.set_condition("COMM_LOSS", state == LinkState.COMM_LOSS,
+                                  "No status from arm controller — arm stops by watchdog",
+                                  Priority.HIGH)
+        if not online:
+            self._last_state = None
+            self.header.set_arm_state("UNKNOWN", "NONE")
+            self.process.clear()
+            self.workspace.update_pose(None, None, None)
+        self._update_interlocks("UNKNOWN" if not online else (self._last_state or "UNKNOWN"))
+
+    # ---------------------------------------------------------------- telemetry
+    def _on_telemetry(self, t: Telemetry):
+        self.header.set_arm_state(t.state, t.fault)
+        self.process.update_telemetry(t)
+        self.workspace.update_pose(K.Joints(*t.q), t.pos, t.tgt if t.state == "MOVING" else None)
+
+        self.alarms.set_condition("ESTOP", t.state == "ESTOP",
+                                  "Emergency stop active — press RESET to release", Priority.HIGH)
+        self.alarms.set_condition("ARM_FAULT", t.state == "FAULT",
+                                  f"Arm fault: {t.fault}", Priority.HIGH)
+        self.alarms.set_condition("WIFI_WEAK", t.rssi != 0 and t.rssi < C.RSSI_WEAK_DBM,
+                                  f"Weak Wi-Fi signal ({t.rssi} dBm)", Priority.LOW)
+
+        if t.state != self._last_state:
+            if self._last_state is None:
+                self.alarms.log("SYSTEM", f"Arm controller online (fw {t.fw})")
+            else:
+                self.alarms.log("SYSTEM", f"Arm state {self._last_state} -> {t.state}")
+            self._last_state = t.state
+            self._update_interlocks(t.state)
+
+    def _on_ack(self, a: Ack):
+        if not a.ok:
+            self.alarms.pulse("CMD_REJECTED", f"{a.cmd} rejected: {a.msg}", Priority.LOW)
+
+    def _update_interlocks(self, state: str):
+        online = self.link.is_online
+        self.control.set_interlock(online, state)
+        # E-STOP stays usable during COMM LOSS: it may still get through.
+        self.estop_btn.setEnabled(self.link.state in (LinkState.CONNECTED, LinkState.COMM_LOSS))
+        self.reset_btn.setEnabled(online and state in ("FAULT", "ESTOP"))
+
+    # ---------------------------------------------------------------- safety
+    def _estop(self):
+        self.control.release_all()
+        if self.link.estop():
+            self.alarms.log("OPERATOR", "E-STOP pressed")
+
+    def _reset(self):
+        if self.link.reset():
+            self.alarms.log("OPERATOR", "RESET")
+
+    def _stop_key(self):
+        self.control.release_all()
+        if self.link.stop():
+            self.alarms.log("OPERATOR", "STOP (Esc)")
+
+    def _on_app_state(self, state):
+        if state != Qt.ApplicationActive:
+            self.control.release_all()          # dead-man: no jogging without focus
+
+    def closeEvent(self, ev):
+        self.control.release_all()
+        self.camera.stop()
+        self.link.close()
+        super().closeEvent(ev)

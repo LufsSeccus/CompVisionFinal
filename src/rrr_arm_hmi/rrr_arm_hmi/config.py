@@ -1,0 +1,29 @@
+"""Static configuration of the HMI. Must match firmware/RRR_Warehouse/Config.hpp."""
+
+# --- ROS 2 -------------------------------------------------------------------
+ARM_NAMESPACE = "rrr_arm"       # /rrr_arm/joint_states, /rrr_arm/command, ...
+CONTROLLER_NODE = "rrr_arm_controller"
+IMAGE_TOPIC = "/vision/image_annotated"   # published by the vision node (later)
+HEARTBEAT_MS = 500              # PING on /command (keeps the arm's host watchdog alive)
+STATUS_TIMEOUT_MS = 1000        # no /status for this long -> COMM LOSS alarm
+GRAPH_POLL_MS = 1000            # ROS graph scan for the connection panel
+AGENT_PORT = 8888               # micro-ROS agent UDP port (informational)
+
+# --- arm geometry (mm) -------------------------------------------------------
+LINK_D1 = 40.0
+LINK_A2 = 75.0
+LINK_A3 = 71.0
+JOINT_LIMITS = ((-90.0, 90.0), (-90.0, 90.0), (-90.0, 90.0))
+GRIP_LIMITS = (0.0, 180.0)
+GRIP_OPEN = 90.0
+GRIP_CLOSED = 30.0
+
+# --- motion ------------------------------------------------------------------
+SPEED_LIMITS = (2.0, 120.0)     # mm/s
+DEFAULT_SPEED = 40.0
+JOG_PERIOD_MS = 100             # hold-to-jog packet period
+JOG_LOOKAHEAD_S = 0.2           # each jog packet = speed * lookahead
+JOG_MAX_STEP_MM = 10.0          # firmware rejects bigger jog steps
+
+# --- alarms ------------------------------------------------------------------
+RSSI_WEAK_DBM = -80

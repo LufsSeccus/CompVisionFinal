@@ -1,0 +1,9 @@
+firmware/RRR_Warehouse/Secrets.hpp
+firmware/test/test_host
+__pycache__/
+*.pyc
+.pytest_cache/
+# colcon
+build/
+install/
+log/

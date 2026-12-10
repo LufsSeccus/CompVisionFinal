@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>rrr_arm_hmi</name>
+  <version>2.0.0</version>
+  <description>Industrial-style operator HMI (ISA-101 / ISA-18.2) and simulator for the RRR arm of the Smart Warehouse ArUco project. The arm controller itself is the ESP32 micro-ROS node in firmware/.</description>
+  <maintainer email="lufsseccus@users.noreply.github.com">Lufs Seccus</maintainer>
+  <license>TODO: License declaration</license>
+
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>python3-pyqt5</exec_depend>
+
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>
