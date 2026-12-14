@@ -81,3 +81,26 @@ def test_rejects(tmp_path):
         assert (await c.get("/pc/state", headers={"Host": "evil.example"})).status == 403
         assert pngs(tmp_path) == []
     run(tmp_path, scenario)
+
+
+def test_save_from_pc_with_label_and_folder(tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+
+    async def scenario(c):
+        assert (await c.post("/pc/save", json={"seq": 0})).status == 409     # nothing drawn
+        await c.post("/api/drawing", json={"strokes": ONE, "label": "1"})
+        assert (await c.post("/pc/save", json={"seq": 0})).status == 409     # stale page
+        assert (await c.post("/pc/save", json={"seq": 1, "label": "../x"})).status == 400
+        assert pngs(tmp_path) == []
+        for _ in range(2):                                                   # no duplicates
+            assert (await c.post("/pc/save", json={"seq": 1, "label": "1"})).status == 200
+            assert pngs(a) == ["mnist/1", "raw/1"]
+        r = await (await c.post("/pc/save", json={"seq": 1, "label": "0"})).json()   # relabel
+        assert pngs(a) == ["mnist/0", "raw/0"] and r["counts"]["0"] == 1
+
+        assert (await c.post("/pc/folder", json={"path": "relative"})).status == 400
+        assert (await c.post("/pc/folder", json={"path": "/proc/nope"})).status == 400
+        assert (await c.post("/pc/folder", json={"path": str(b)})).status == 200
+        await c.post("/pc/save", json={"seq": 1, "label": "0"})
+        assert pngs(b) == ["mnist/0", "raw/0"] and len(pngs(a)) == 2
+    run(a, scenario, saving=False)

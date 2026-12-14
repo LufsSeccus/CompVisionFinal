@@ -247,18 +247,25 @@ on the tablet; it only has to be on the same network as the PC.
 
 ```bash
 sudo apt install python3-aiohttp python3-opencv
-python3 tools/handwriting/server.py --save --labels 1,2,3,4,A,B,C
+python3 tools/handwriting/server.py --labels 1,2,3,4,A,B,C
 ```
 
-1. On the PC open `http://localhost:8080/pc`: live preview, sample counts, the
-   **Saving ON/OFF** button and a QR code with the tablet address.
+1. On the PC open `http://localhost:8080/pc`: live preview, sample counts and a
+   QR code with the tablet address.
 2. On the tablet scan the QR code, pick a label, draw, press **Send**.
    Once a stylus has been used, finger and palm touches on the canvas are ignored.
+3. On the PC check the drawing and press **Space** to save it. *Label folder* starts at the
+   label picked on the tablet; change it to correct a wrong label (this also moves a drawing
+   that is already saved). *Dataset folder* sets where the files go, e.g. separate folders
+   for training and test data.
+
+Only the last drawing can be saved, so save it before the next one is sent. To save every
+drawing without checking, turn **Auto-save** on.
 
 | Option | Meaning |
 |---|---|
-| `--save` | start with saving ON (default OFF: preview only) |
-| `--data-dir DIR` | dataset folder, default `~/handwriting_data` |
+| `--save` | start with auto-save ON (default OFF: press Space to save) |
+| `--data-dir DIR` | dataset folder at start, default `~/handwriting_data` |
 | `--labels 1,2,3,4,A,B,C` | classes shown on the tablet; the default is 0-9, so pass the project's classes |
 | `--port`, `--ip` | port (8080) and the address shown to the tablet |
 

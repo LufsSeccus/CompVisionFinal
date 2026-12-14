@@ -40,7 +40,7 @@ class Server:
         self.tablet_url = tablet_url
         self.seq = 0                # drawings received, tells the PC page to refresh
         self.last = None            # {"label", "writer", "id"} of the last drawing
-        self.last_images = {}       # "raw" / "mnist" -> PNG bytes
+        self.last_images = {}       # "raw" / "mnist" -> image array
 
     def app(self) -> web.Application:
         app = web.Application(client_max_size=2 * 1024 ** 2)
@@ -52,6 +52,8 @@ class Server:
             web.get("/pc", self.pc_page),
             web.get("/pc/state", self.pc_state),
             web.post("/pc/saving", self.set_saving),
+            web.post("/pc/save", self.save_last),
+            web.post("/pc/folder", self.set_folder),
             web.get("/pc/last/{kind}.png", self.last_png),
             web.get("/pc/qr.png", self.qr_png),
         ])
@@ -85,6 +87,12 @@ class Server:
     def _state(self) -> dict:
         return {"saving": self.saving, "counts": self.dataset.counts}
 
+    def _save(self, raw, mnist, label: str, writer: str) -> str:
+        try:
+            return self.dataset.save(raw, mnist, label, writer)
+        except OSError as e:
+            raise web.HTTPInternalServerError(text=f"could not save: {e.strerror}")
+
     # -- tablet ----------------------------------------------------------
     async def tablet_page(self, request):
         config = json.dumps({"labels": self.labels, "pen": imaging.PEN_WIDTH})
@@ -106,12 +114,9 @@ class Server:
         mnist = imaging.to_mnist(raw)
         sample_id = None
         if self.saving:
-            try:
-                sample_id = self.dataset.save(raw, mnist, label, writer)
-            except OSError as e:
-                raise web.HTTPInternalServerError(text=f"could not save: {e.strerror}")
+            sample_id = self._save(raw, mnist, label, writer)
         self.last = {"label": label, "writer": writer, "id": sample_id}
-        self.last_images = {"raw": imaging.png(raw), "mnist": imaging.png(mnist)}
+        self.last_images = {"raw": raw, "mnist": mnist}
         self.seq += 1
         return web.json_response({"id": sample_id, **self._state()})
 
@@ -130,7 +135,7 @@ class Server:
 
     async def pc_state(self, request):
         self._pc_only(request)
-        return web.json_response({**self._state(), "seq": self.seq, "last": self.last,
+        return web.json_response({**self._state(), "seq": self.seq, "last": self.last, "labels": self.labels,
                                   "url": self.tablet_url, "folder": str(self.dataset.root)})
 
     async def set_saving(self, request):
@@ -141,12 +146,53 @@ class Server:
         self.saving = on
         return web.json_response(self._state())
 
+    async def save_last(self, request):
+        """Save the last drawing under the chosen label; moves it if already saved."""
+        self._pc_only(request)
+        body = await self._json(request)
+        if self.last is None or body.get("seq") != self.seq:
+            raise web.HTTPConflict(text="a new drawing arrived, check it and save again"
+                                   if self.last else "nothing to save yet")
+        try:
+            label = check_name(body.get("label"), self.last["label"])
+        except ValueError as e:
+            raise web.HTTPBadRequest(text=str(e))
+        old_id = self.last["id"]
+        if old_id is None or label != self.last["label"]:
+            new_id = self._save(self.last_images["raw"], self.last_images["mnist"],
+                                label, self.last["writer"])
+            if old_id is not None:
+                self.dataset.undo(old_id)
+            self.last.update(id=new_id, label=label)
+        return web.json_response(self._state())
+
+    async def set_folder(self, request):
+        self._pc_only(request)
+        path = (await self._json(request)).get("path")
+        try:
+            if not isinstance(path, str) or not path.strip():
+                raise ValueError("enter a folder")
+            folder = Path(path.strip()).expanduser()
+            if not folder.is_absolute():
+                raise ValueError("enter a full path, starting with / or ~")
+            folder.mkdir(parents=True, exist_ok=True)
+            dataset = Dataset(folder)
+        except (ValueError, RuntimeError) as e:     # RuntimeError: unknown ~user
+            raise web.HTTPBadRequest(text=str(e))
+        except OSError as e:
+            raise web.HTTPBadRequest(text=f"cannot use this folder: {e.strerror}")
+        if dataset.root != self.dataset.root:
+            self.dataset = dataset
+            if self.last:
+                self.last["id"] = None      # not saved in the new folder
+        return web.json_response(self._state())
+
     async def last_png(self, request):
         self._pc_only(request)
-        data = self.last_images.get(request.match_info["kind"])
-        if data is None:
+        img = self.last_images.get(request.match_info["kind"])
+        if img is None:
             raise web.HTTPNotFound()
-        return web.Response(body=data, content_type="image/png")
+        return web.Response(body=imaging.png(img), content_type="image/png")
 
     async def qr_png(self, request):
         self._pc_only(request)
@@ -159,7 +205,7 @@ class Server:
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Draw on a tablet, collect handwriting images on the PC.")
     ap.add_argument("--save", action="store_true",
-                    help="start with saving ON (it can be switched any time on the PC page)")
+                    help="start with auto-save ON; when OFF, press Space on the PC page to save")
     ap.add_argument("--data-dir", default="~/handwriting_data", help="dataset folder (default: %(default)s)")
     ap.add_argument("--labels", default="0,1,2,3,4,5,6,7,8,9",
                     help="comma-separated classes (default: %(default)s)")
@@ -176,7 +222,7 @@ def main(argv=None):
     server = Server(dataset, labels, args.save, url)
     print(f"Tablet : {url}   (same Wi-Fi as this PC)\n"
           f"PC     : http://localhost:{args.port}/pc\n"
-          f"Saving : {'ON' if args.save else 'OFF'} -> {dataset.root}", flush=True)
+          f"Saving : {'automatic' if args.save else 'press Space on the PC page'} -> {dataset.root}", flush=True)
     web.run_app(server.app(), host="0.0.0.0", port=args.port, print=None, access_log=None)
 
 

@@ -110,7 +110,7 @@ function message(text) { $("msg").textContent = text; }
 function showState(s) {
   if (s.saving !== saving) {
     saving = s.saving;
-    message(saving ? "PC is saving" : "PC is NOT saving (preview only)");
+    message(saving ? "Auto-save is on" : "Auto-save is off: the PC chooses what to save");
   }
 }
 function why(e) { return e instanceof TypeError ? "no connection to the PC" : e.message; }
@@ -128,7 +128,7 @@ $("send").onclick = async () => {
     lastId = s.id;
     $("undo").disabled = !lastId;
     const name = label || "unlabeled";
-    message(lastId ? `Saved "${name}" (${s.counts[name]} so far)` : "Sent, not saved (saving is off on the PC)");
+    message(lastId ? `Saved "${name}" (${s.counts[name]} so far)` : "Sent. Save it on the PC before sending the next one");
   } catch (e) {
     strokes = sent.concat(strokes); redraw();           // keep the drawing
     message("Not sent: " + why(e));

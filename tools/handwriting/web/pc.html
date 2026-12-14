@@ -12,6 +12,9 @@
   button { min-height: 44px; padding: 0 18px; font: inherit; color: inherit; background: #eee;
            border: 1px solid #888; border-radius: 6px; cursor: pointer; }
   #toggle[aria-pressed=true] { background: #333; color: #fff; }
+  input, select { min-height: 44px; padding: 0 10px; font: inherit; color: inherit; background: #fff;
+                  border: 1px solid #888; border-radius: 6px; }
+  #folder { width: min(26em, 100%); }
   button:disabled { opacity: .4; cursor: default; }
   .pics img { width: 224px; height: 224px; background: #000; vertical-align: top; }
   #mnist { image-rendering: pixelated; }
@@ -22,20 +25,26 @@
 </head>
 <body>
 <h1>Handwriting capture</h1>
-<p><button id="toggle" aria-pressed="false">Saving: …</button> <code id="folder"></code></p>
+<form id="folderForm">
+  <label for="folder">Dataset folder</label>
+  <input id="folder" autocomplete="off" spellcheck="false"> <button>Use folder</button>
+</form>
+<p><button id="toggle" aria-pressed="false">Auto-save: …</button></p>
 <p id="error" role="status"></p>
 <div class="grid">
   <section class="pics">
     <h2>Last drawing: <span id="label">none yet</span></h2>
     <img id="raw" alt="As drawn"> <img id="mnist" alt="28x28 version">
-    <p><button id="undo" disabled>Delete this sample</button></p>
+    <p><label for="target">Label folder</label> <select id="target"></select>
+      <button id="save" disabled>Save (Space)</button>
+      <button id="undo" disabled>Delete this sample</button></p>
   </section>
   <section><h2>Saved samples: <span id="total">0</span></h2><table id="counts"></table></section>
   <section><h2>Open on the tablet</h2><img id="qr" src="/pc/qr.png" alt="QR code of the tablet address"><code id="url"></code></section>
 </div>
 <script>
 const $ = id => document.getElementById(id);
-let seq = 0, state = null;
+let seq = 0, state = null, shownFolder = null, shownLabel = null, keepError = 0;
 async function call(path, body) {
   const r = await fetch(path, body && {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -43,11 +52,11 @@ async function call(path, body) {
   return r.json();
 }
 async function refresh() {
-  try { state = await call("/pc/state"); $("error").textContent = ""; }
+  try { state = await call("/pc/state"); if (Date.now() > keepError) $("error").textContent = ""; }
   catch (e) { $("error").textContent = "Server not reachable"; return; }
-  $("toggle").textContent = "Saving: " + (state.saving ? "ON" : "OFF");
+  $("toggle").textContent = "Auto-save: " + (state.saving ? "ON" : "OFF");
   $("toggle").setAttribute("aria-pressed", state.saving);
-  $("folder").textContent = state.folder;
+  if (state.folder !== shownFolder) $("folder").value = shownFolder = state.folder;
   $("url").textContent = state.url;
   const rows = Object.entries(state.counts).filter(r => r[1] > 0).sort((a, b) => a[0].localeCompare(b[0]));
   $("total").textContent = rows.reduce((n, r) => n + r[1], 0);
@@ -59,14 +68,44 @@ async function refresh() {
   const last = state.last;
   $("undo").disabled = !(last && last.id);
   if (last) $("label").textContent = `${last.label} by ${last.writer} (${last.id ? "saved" : "not saved"})`;
+  if (last && (state.seq !== seq || last.label !== shownLabel)) {    // follow the drawing's label
+    shownLabel = last.label;
+    const names = [...new Set([...state.labels, ...Object.keys(state.counts), last.label])];
+    $("target").replaceChildren(...names.map(n => new Option(n, n, false, n === last.label)));
+  }
+  showSave();
   if (last && state.seq !== seq) {
     seq = state.seq;
     for (const kind of ["raw", "mnist"]) $(kind).src = `/pc/last/${kind}.png?${Date.now()}`;
   }
 }
 async function act(path, body) {
-  try { await call(path, body); await refresh(); } catch (e) { $("error").textContent = e.message; }
+  try { await call(path, body); await refresh(); }
+  catch (e) { await refresh(); $("error").textContent = e.message; keepError = Date.now() + 4000; }
 }
+function showSave() {
+  const last = state && state.last;
+  const moved = last && last.id && $("target").value !== last.label;
+  $("save").textContent = moved ? "Move (Space)" : "Save (Space)";
+  $("save").disabled = !last || (!!last.id && !moved);
+}
+function save() {
+  if (!$("save").disabled) act("/pc/save", { seq, label: $("target").value });
+}
+$("save").onclick = save;
+$("target").onchange = () => { showSave(); $("target").blur(); };     // so Space saves again
+$("folderForm").onsubmit = e => {
+  e.preventDefault();
+  document.activeElement.blur();
+  act("/pc/folder", { path: $("folder").value });
+};
+// Space saves from anywhere on the page, except while typing the folder.
+for (const type of ["keydown", "keyup"])
+  document.addEventListener(type, e => {
+    if (e.code !== "Space" || e.target === $("folder")) return;
+    e.preventDefault();
+    if (type === "keydown" && !e.repeat) save();
+  });
 $("toggle").onclick = () => state && act("/pc/saving", { on: !state.saving });
 $("undo").onclick = () => act("/api/undo", { id: state.last.id });
 refresh();
