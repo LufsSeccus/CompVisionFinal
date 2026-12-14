@@ -1,0 +1,21 @@
+digraph tree {
+  graph [rankdir=LR, margin=0.3, ranksep=0.5, nodesep=0.18, labelloc=t, fontname="DejaVu Sans Bold", fontsize=22, label="RRR Arm: ROS 2 topic tree\n "];
+  node [shape=box, style=filled, fillcolor="#eeeeee", color="#777777", fontname="DejaVu Sans", fontsize=13];
+  edge [arrowhead=none, color="#777777"];
+  root [label="/"]; arm [label=<<b>/rrr_arm</b>>]; vis [label=<<b>/vision</b>>];
+  root -> arm; root -> vis;
+  joint_states [fillcolor=white, label=<<table border="0" cellspacing="2"><tr><td align="left" width="310"><b>joint_states</b>   <font color="#555555">from arm</font></td></tr><tr><td align="left">sensor_msgs/JointState</td></tr><tr><td align="left"><font color="#555555" point-size="11">20 Hz, best effort. j1 j2 j3 gripper [rad]</font></td></tr></table>>];
+  arm -> joint_states;
+  tcp_pose [fillcolor=white, label=<<table border="0" cellspacing="2"><tr><td align="left" width="310"><b>tcp_pose</b>   <font color="#555555">from arm</font></td></tr><tr><td align="left">geometry_msgs/PointStamped</td></tr><tr><td align="left"><font color="#555555" point-size="11">20 Hz, best effort. gripper position in base_link [m]</font></td></tr></table>>];
+  arm -> tcp_pose;
+  status [fillcolor=white, label=<<table border="0" cellspacing="2"><tr><td align="left" width="310"><b>status</b>   <font color="#555555">from arm</font></td></tr><tr><td align="left">std_msgs/String (JSON)</td></tr><tr><td align="left"><font color="#555555" point-size="11">20 Hz, best effort. state, fault, target, speed, progress</font></td></tr></table>>];
+  arm -> status;
+  command_result [fillcolor=white, label=<<table border="0" cellspacing="2"><tr><td align="left" width="310"><b>command_result</b>   <font color="#555555">from arm</font></td></tr><tr><td align="left">std_msgs/String (JSON)</td></tr><tr><td align="left"><font color="#555555" point-size="11">per command, reliable. ok / error reply to each command</font></td></tr></table>>];
+  arm -> command_result;
+  command [fillcolor=white, label=<<table border="0" cellspacing="2"><tr><td align="left" width="310"><b>command</b>   <font color="#555555">to arm</font></td></tr><tr><td align="left">std_msgs/String</td></tr><tr><td align="left"><font color="#555555" point-size="11">on demand, PING 2 Hz, reliable. MOVE, JOG, GRIP, HOME, STOP ...</font></td></tr></table>>];
+  arm -> command;
+  goal_pose [fillcolor=white, label=<<table border="0" cellspacing="2"><tr><td align="left" width="310"><b>goal_pose</b>   <font color="#555555">to arm</font></td></tr><tr><td align="left">geometry_msgs/Point</td></tr><tr><td align="left"><font color="#555555" point-size="11">on demand, reliable. straight-line move target [m]</font></td></tr></table>>];
+  arm -> goal_pose;
+  image_annotated [fillcolor=white, label=<<table border="0" cellspacing="2"><tr><td align="left" width="310"><b>image_annotated</b>   <font color="#555555">to HMI (publisher not written yet)</font></td></tr><tr><td align="left">sensor_msgs/Image</td></tr><tr><td align="left"><font color="#555555" point-size="11">camera rate, best effort. annotated camera video</font></td></tr></table>>];
+  vis -> image_annotated;
+}

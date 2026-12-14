@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Handwriting</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; overscroll-behavior: none; }
+  body { display: flex; flex-direction: column; gap: 10px; padding: 10px; background: #d4d6d8; color: #222;
+         font: 18px system-ui, sans-serif; user-select: none; -webkit-user-select: none; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; }
+  button, input { min-height: 48px; padding: 0 16px; font: inherit; color: inherit; background: #eee;
+                  border: 1px solid #888; border-radius: 6px; }
+  button { touch-action: manipulation; }
+  button[aria-pressed=true] { background: #333; color: #fff; }
+  button:disabled { opacity: .4; }
+  input { width: 9em; user-select: text; -webkit-user-select: text; }
+  #area { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+  canvas { background: #fff; border: 1px solid #666; touch-action: none; }
+  #send { min-width: 9em; background: #333; color: #fff; }
+  #msg { min-height: 1.4em; text-align: center; }
+</style>
+</head>
+<body>
+<div class="row" id="labels"></div>
+<div id="area"><canvas id="c"></canvas></div>
+<div id="msg" role="status"></div>
+<div class="row">
+  <input id="writer" placeholder="Writer name" maxlength="32" autocomplete="off" aria-label="Writer name">
+  <button id="clear">Clear</button>
+  <button id="undo" disabled>Delete last saved</button>
+  <button id="send">Send</button>
+</div>
+<script>
+const CONFIG = __CONFIG__;
+const $ = id => document.getElementById(id);
+const canvas = $("c"), ctx = canvas.getContext("2d");
+let strokes = [], active = null, activeId = null, penSeen = false;
+let label = CONFIG.labels[0] || "", lastId = null, sending = false, saving = null;
+
+// ---- labels (tap the selected one again for "no label") ----
+const buttons = CONFIG.labels.map(name => {
+  const b = document.createElement("button");
+  b.textContent = name;
+  b.onclick = () => { label = label === name ? "" : name; showLabel(); };
+  $("labels").append(b);
+  return b;
+});
+function showLabel() {
+  buttons.forEach((b, i) => b.setAttribute("aria-pressed", CONFIG.labels[i] === label));
+}
+
+// ---- drawing ----
+function drawStroke(s) {
+  const w = canvas.width;
+  ctx.lineWidth = CONFIG.pen * w;
+  ctx.lineCap = ctx.lineJoin = "round";
+  ctx.beginPath();
+  ctx.moveTo(s[0][0] * w, s[0][1] * w);
+  s.forEach(p => ctx.lineTo(p[0] * w, p[1] * w));
+  if (s.length === 1) ctx.lineTo(s[0][0] * w + 0.01, s[0][1] * w);
+  ctx.stroke();
+}
+function redraw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  strokes.forEach(drawStroke);
+}
+function resize() {
+  const side = Math.max(100, Math.floor(Math.min($("area").clientWidth, $("area").clientHeight)));
+  canvas.style.width = canvas.style.height = side + "px";
+  canvas.width = canvas.height = Math.round(side * (window.devicePixelRatio || 1));
+  redraw();
+}
+function point(e) {
+  const r = canvas.getBoundingClientRect();
+  const f = v => Math.round(Math.min(1, Math.max(0, v)) * 1e4) / 1e4;
+  return [f((e.clientX - r.left) / r.width), f((e.clientY - r.top) / r.height)];
+}
+canvas.addEventListener("pointerdown", e => {
+  e.preventDefault();
+  if (e.pointerType === "pen") penSeen = true;
+  if (penSeen && e.pointerType === "touch") return;     // palm rejection once a stylus is used
+  if (activeId !== null) return;
+  document.activeElement.blur();                        // close the keyboard
+  canvas.setPointerCapture(e.pointerId);
+  activeId = e.pointerId;
+  active = [point(e)];
+  strokes.push(active);
+  drawStroke(active);
+});
+canvas.addEventListener("pointermove", e => {
+  if (e.pointerId !== activeId) return;
+  const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+  const from = active.length - 1;
+  (events.length ? events : [e]).forEach(ev => active.push(point(ev)));
+  drawStroke(active.slice(from));
+});
+for (const type of ["pointerup", "pointercancel"])
+  canvas.addEventListener(type, e => { if (e.pointerId === activeId) active = activeId = null; });
+
+// ---- server ----
+async function call(path, body) {
+  const r = await fetch(path, body && {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+function message(text) { $("msg").textContent = text; }
+function showState(s) {
+  if (s.saving !== saving) {
+    saving = s.saving;
+    message(saving ? "PC is saving" : "PC is NOT saving (preview only)");
+  }
+}
+function why(e) { return e instanceof TypeError ? "no connection to the PC" : e.message; }
+
+$("clear").onclick = () => { strokes = []; active = activeId = null; redraw(); };
+$("send").onclick = async () => {
+  if (sending) return;
+  if (!strokes.length) return message("Draw something first");
+  const sent = strokes;
+  strokes = []; active = activeId = null; redraw();
+  sending = $("send").disabled = true;
+  try {
+    const s = await call("/api/drawing", { strokes: sent, label, writer: $("writer").value.trim() });
+    showState(s);
+    lastId = s.id;
+    $("undo").disabled = !lastId;
+    const name = label || "unlabeled";
+    message(lastId ? `Saved "${name}" (${s.counts[name]} so far)` : "Sent, not saved (saving is off on the PC)");
+  } catch (e) {
+    strokes = sent.concat(strokes); redraw();           // keep the drawing
+    message("Not sent: " + why(e));
+  }
+  sending = $("send").disabled = false;
+};
+$("undo").onclick = async () => {
+  $("undo").disabled = true;
+  try {
+    await call("/api/undo", { id: lastId });
+    message("Last sample deleted");
+  } catch (e) { message("Not deleted: " + why(e)); $("undo").disabled = false; }
+};
+
+$("writer").value = localStorage.getItem("writer") || "";
+$("writer").onchange = () => localStorage.setItem("writer", $("writer").value.trim());
+new ResizeObserver(resize).observe($("area"));
+showLabel();
+const poll = () => call("/api/state").then(showState)
+  .catch(() => { saving = null; message("No connection to the PC"); });
+poll();
+setInterval(poll, 2000);
+</script>
+</body>
+</html>

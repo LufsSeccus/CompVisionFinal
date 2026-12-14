@@ -1,0 +1,83 @@
+"""Rendering, saving and the HTTP API."""
+import asyncio
+
+import cv2
+import numpy as np
+import pytest
+from aiohttp.test_utils import TestClient, TestServer
+
+import imaging
+from dataset import Dataset, check_name
+from server import Server
+
+ONE = [[[0.1, 0.1], [0.1, 0.4]]]        # small vertical bar in the top-left corner
+
+
+def run(tmp_path, scenario, saving=True):
+    async def go():
+        server = Server(Dataset(tmp_path), ["0", "1"], saving, "http://pc:8080/")
+        async with TestClient(TestServer(server.app())) as client:
+            await scenario(client)
+    asyncio.run(go())
+
+
+def pngs(root):
+    return sorted(str(p.relative_to(root).parent) for p in root.rglob("*.png"))
+
+
+def test_mnist_is_centred_and_scaled():
+    img = imaging.to_mnist(imaging.render(ONE))
+    ys, xs = np.nonzero(img)
+    assert img.shape == (28, 28) and ys.max() - ys.min() + 1 == 20
+    assert abs(xs.mean() - 13.5) <= 1 and abs(ys.mean() - 13.5) <= 1
+
+
+def test_tap_leaves_ink():
+    assert imaging.render([[[0.5, 0.5]]]).any()
+
+
+@pytest.mark.parametrize("bad", [None, [], [[]], [[[0.1]]], [[[2, 0]]], [[[float("nan"), 0]]], [[["a", 0]]]])
+def test_bad_strokes(bad):
+    with pytest.raises(ValueError):
+        imaging.check_strokes(bad)
+
+
+@pytest.mark.parametrize("bad", ["..", "a/b", "a.b", "x" * 33, 5])
+def test_bad_names(bad):
+    with pytest.raises(ValueError):
+        check_name(bad, "d")
+
+
+def test_save_undo_and_reload(tmp_path):
+    async def scenario(c):
+        r = await (await c.post("/api/drawing", json={"strokes": ONE, "label": "1", "writer": "an"})).json()
+        assert r["id"].endswith("_an") and r["counts"] == {"1": 1}
+        assert pngs(tmp_path) == ["mnist/1", "raw/1"]
+        assert Dataset(tmp_path).counts == {"1": 1}
+        img = cv2.imread(str(next(tmp_path.glob("mnist/1/*.png"))), cv2.IMREAD_UNCHANGED)
+        assert img.shape == (28, 28) and img.max() > 200
+        assert (await c.post("/api/undo", json={"id": r["id"]})).status == 200
+        assert (await c.post("/api/undo", json={"id": r["id"]})).status == 404
+        assert pngs(tmp_path) == []
+    run(tmp_path, scenario)
+
+
+def test_saving_toggle(tmp_path):
+    async def scenario(c):
+        r = await (await c.post("/api/drawing", json={"strokes": ONE})).json()
+        assert r["id"] is None and pngs(tmp_path) == []
+        assert (await c.get("/pc/last/mnist.png")).status == 200
+        assert (await c.post("/pc/saving", json={"on": True})).status == 200
+        await c.post("/api/drawing", json={"strokes": ONE})
+        assert pngs(tmp_path) == ["mnist/unlabeled", "raw/unlabeled"]
+    run(tmp_path, scenario, saving=False)
+
+
+def test_rejects(tmp_path):
+    async def scenario(c):
+        assert (await c.post("/api/drawing", json={"strokes": ONE, "label": "../x"})).status == 400
+        assert (await c.post("/api/drawing", json=[])).status == 400
+        assert (await c.post("/pc/saving", data='{"on": false}')).status == 415
+        assert (await c.get("/pc/state", headers={"Host": "evil.example"})).status == 403
+        assert pngs(tmp_path) == []
+    run(tmp_path, scenario)

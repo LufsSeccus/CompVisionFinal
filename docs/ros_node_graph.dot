@@ -1,0 +1,29 @@
+digraph nodes {
+  graph [rankdir=LR, margin=0.3, ranksep=1.1, nodesep=0.3, labelloc=t, fontname="DejaVu Sans Bold", fontsize=22, label="Who publishes and subscribes\n "];
+  node [fontname="DejaVu Sans", fontsize=13, style=filled, color="#555555"];
+  edge [color="#444444"];
+  node [shape=ellipse, fillcolor="#d9e4ee"];
+  ctl [label="/rrr_arm/rrr_arm_controller\nESP32 via micro-ROS agent,\nor arm_sim_node"];
+  hmi [label="/rrr_arm_hmi\noperator HMI (PC)"];
+  vision [label="vision node\n(planned)", style="filled,dashed", fillcolor=white];
+  node [shape=box, fillcolor=white];
+  joint_states [label="/rrr_arm/joint_states"];
+  tcp_pose [label="/rrr_arm/tcp_pose"];
+  status [label="/rrr_arm/status"];
+  command_result [label="/rrr_arm/command_result"];
+  command [label="/rrr_arm/command"];
+  goal_pose [label="/rrr_arm/goal_pose"];
+  img [label="/vision/image_annotated"];
+  ctl -> joint_states -> hmi;
+  ctl -> tcp_pose -> hmi;
+  ctl -> status -> hmi;
+  ctl -> command_result -> hmi;
+  ctl -> command [dir=back]; command -> hmi [dir=back];
+  ctl -> goal_pose [dir=back];
+  edge [style=dashed];
+  goal_pose -> vision [dir=back]; command -> vision [dir=back];
+  status -> vision; command_result -> vision;
+  img -> hmi [style=solid]; img -> vision [dir=back];
+  note [shape=plaintext, fillcolor=none, style="", fontsize=11, label="Arrows follow the data. Dashed = planned, see Vision node interface in the README.\lROS defaults (/rosout, /parameter_events) are left out.\l"];
+  note -> img [style=invis];
+}

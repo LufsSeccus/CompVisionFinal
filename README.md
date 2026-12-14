@@ -1,16 +1,35 @@
-# RRR Arm: Smart Warehouse (ArUco) on ROS 2
+# RRR Arm: Handwritten-Label Warehouse Sorting on ROS 2
 
-The arm is controlled by an ESP32 that runs inverse kinematics and servo control
-and is itself a **ROS 2 node** (micro-ROS over Wi-Fi). The PC runs an industrial-style
-**HMI node** (PyQt5, ISA-101 / ISA-18.2) and an optional **simulator node** that stands
-in for the arm. The vision (ArUco) node is left for the image-processing team.
-See *Vision hook* below.
+**Goal.** Each block carries a handwritten label, a digit (`1 2 3 4`) or a letter
+(`A B C`), which may be tilted or blurry. A camera sees the block, a lightweight CNN
+reads the label, and the robot arm puts the block in the matching warehouse bin, or in
+a reject bin if the label cannot be read.
+Unlike printed QR/ArUco codes, the labels vary with every writer, so reading them is
+a learning problem.
 
 ```
- ESP32 (micro-ROS)                PC (ROS 2 Jazzy)
- /rrr_arm/rrr_arm_controller  <-- UDP 8888 -->  micro_ros_agent  <== DDS ==>  /rrr_arm_hmi
-   IK + servo control                                                         (vision node, later)
+ TRAINING (offline, no ROS)
+   MNIST / EMNIST + tablet drawings + real camera photos --> train CNN --> model file
+                                                                              |
+ RUNTIME (ROS 2 Jazzy)                                                        v
+   camera --> vision node: find label -> preprocess -> CNN -> class -> bin, block position
+                  |  /rrr_arm/command, /rrr_arm/goal_pose         | /vision/image_annotated
+                  v                                               v
+   ESP32 arm controller  <-- micro-ROS agent (UDP 8888) -->  operator HMI
+   (IK + servo control)
 ```
+
+## Status
+
+| Part | Where | State |
+|---|---|---|
+| Arm control: IK, trajectories, gripper, safety | `firmware/` | done |
+| Operator HMI and arm simulator | `src/rrr_arm_hmi/` | done |
+| Tablet capture of handwriting | `tools/handwriting/` | done |
+| Dataset: MNIST/EMNIST subset, tablet drawings, camera photos | outside git | to do |
+| CNN design, training, evaluation | `training/` (planned) | to do |
+| Vision node: camera, label detection, CNN inference | `src/rrr_vision/` (planned) | to do |
+| Sorting logic: class → bin, pick and place | in `src/rrr_vision/` (planned) | to do |
 
 ## Repository layout
 
@@ -36,6 +55,13 @@ src/rrr_arm_hmi/              ROS 2 ament_python package
   rrr_arm_hmi/widgets/          header, alarm banner, camera, schematic, panels
   launch/hmi.launch.py          HMI (+ optional micro-ROS agent)
   launch/sim.launch.py          simulator + HMI
+tools/handwriting/            training-data capture for the CNN (plain Python, not a ROS node)
+  server.py                     web server: tablet page, PC page
+  imaging.py                    strokes -> 280x280 and MNIST-style 28x28 images
+  dataset.py                    labelled image folders
+training/                     (planned) CNN model, training and evaluation, not a ROS package
+src/rrr_vision/               (planned) ROS 2 node: camera, CNN inference, sorting
+docs/ros_topics.pdf           ROS topic tree and node graph (rebuild: docs/build.sh)
 ```
 
 ## ROS 2 interface
@@ -156,15 +182,93 @@ Wi-Fi hiccups and agent reconnects never stall the servos.
 * Jog is hold-to-run (dead-man): it stops on release or when the window loses focus.
 * Keys: `Esc` = STOP, `F9` = acknowledge all.
 
-## Vision hook (for the image-processing team)
+## Recognition plan
 
-Write a separate ROS 2 node (e.g. package `rrr_vision`) that:
-* reads the camera and runs `cv2.aruco` detection, pose estimation and calibration,
-* publishes the annotated video on `/vision/image_annotated` (`sensor_msgs/Image`,
-  `rgb8`/`bgr8`/`mono8`). The HMI camera panel shows it automatically and shows
-  "NO VIDEO SIGNAL" until then,
+**Classes.** `1 2 3 4 A B C`, seven in total. The label decides the bin: seven bins plus one
+reject bin.
+
+**Data.** Three sources, from most plentiful to most realistic:
+
+| Source | Use | Watch out for |
+|---|---|---|
+| MNIST (1-4), EMNIST Balanced (A, B, C) | pre-training | EMNIST images are stored transposed; its `C` class also contains lowercase `c` |
+| Tablet drawings (`tools/handwriting`) | own writing styles | strokes are cleaner than ink on paper |
+| Photos of real labels from the robot's camera | fine-tuning and the final test | needs the preprocessing below |
+
+Augment with rotation, blur, noise, contrast and small shifts, because the real labels
+are tilted and blurry. Use the same number of images per class.
+
+**Preprocessing.** Find the label on the block, crop it, convert it to grey, threshold it
+to white ink on black, then apply `to_mnist()` from `tools/handwriting/imaging.py`
+(28x28, centred). Training and runtime must use the same steps.
+
+**Model.** Baseline: a small self-designed CNN, e.g. 2 blocks of convolution + ReLU +
+max-pooling, then a fully connected layer with dropout and a 7-way softmax. It is light
+enough for a CPU and simple to explain in the report. YOLO is the alternative if finding
+the label with classical OpenCV turns out to be unreliable; it finds and reads the label
+in one step but needs photos with bounding boxes.
+
+**Evaluation.** Test on real camera photos from writers who are not in the training set.
+For the report:
+* accuracy and confusion matrix,
+* accuracy against tilt angle and blur level,
+* pre-trained only vs fine-tuned on own data,
+* end-to-end result: blocks placed in the correct bin out of N attempts.
+
+**Decisions**
+* The camera is fixed above the table, so it is calibrated to the arm's `base_link` once
+  (again only if the camera or the arm base moves).
+* If the CNN's confidence is below a threshold, the label is read once more from a new
+  image. If it is still too low, the block goes to the reject bin.
+
+**Still open**
+* Positions of the eight bins and the pick area, all inside the arm's reach. The arm
+  must not block the camera's view of the pick area while a label is read.
+* The confidence threshold, chosen on validation photos.
+
+## Vision node interface
+
+The planned `rrr_vision` package connects to the existing system like this:
+* publishes the camera image with the detected label, class and confidence drawn on it on
+  `/vision/image_annotated` (`sensor_msgs/Image`, `rgb8`/`bgr8`/`mono8`). The HMI camera
+  panel shows it automatically and shows "NO VIDEO SIGNAL" until then,
 * commands the arm on `/rrr_arm/goal_pose` (m) or `/rrr_arm/command`
-  (`MOVE …`, `GRIP CLOSE`, …), and watches `/rrr_arm/command_result` and `/rrr_arm/status`.
+  (`MOVE …`, `GRIP CLOSE`, …), and watches `/rrr_arm/command_result` and `/rrr_arm/status`,
+* sorts one block at a time: open gripper → above block → down → close gripper → up →
+  above the bin → down → open gripper → up → home. It waits for each step to finish
+  before sending the next,
+* sends `PING` while the arm moves if the HMI is not running (see the host watchdog above).
+
+## Handwriting capture (tablet → PC)
+
+Draw on a tablet's browser and collect labelled images on the PC,
+to train the recognition CNN later. This is a plain Python tool, not a ROS node. No app is needed
+on the tablet; it only has to be on the same network as the PC.
+
+```bash
+sudo apt install python3-aiohttp python3-opencv
+python3 tools/handwriting/server.py --save --labels 1,2,3,4,A,B,C
+```
+
+1. On the PC open `http://localhost:8080/pc`: live preview, sample counts, the
+   **Saving ON/OFF** button and a QR code with the tablet address.
+2. On the tablet scan the QR code, pick a label, draw, press **Send**.
+   Once a stylus has been used, finger and palm touches on the canvas are ignored.
+
+| Option | Meaning |
+|---|---|
+| `--save` | start with saving ON (default OFF: preview only) |
+| `--data-dir DIR` | dataset folder, default `~/handwriting_data` |
+| `--labels 1,2,3,4,A,B,C` | classes shown on the tablet; the default is 0-9, so pass the project's classes |
+| `--port`, `--ip` | port (8080) and the address shown to the tablet |
+
+Files are `<data-dir>/{raw,mnist}/<label>/<time>_<writer>.png`, white on black.
+Either folder loads with torchvision `ImageFolder`. The writer name lets you keep
+different people in the training and test sets. At inference time, preprocess with the
+same `imaging.to_mnist()`.
+
+The tablet page has no password, so anyone on the network can send drawings; use it on a
+trusted network. The PC page only opens on the PC itself.
 
 ## Tests
 
@@ -174,4 +278,6 @@ cd firmware/test && g++ -std=c++17 -I../RRR_Warehouse test_host.cpp stub_servo.c
     ../RRR_Warehouse/{Kinematics,CommandParser,MotionController,Types}.cpp -o test_host && ./test_host
 # HMI package
 colcon test --packages-select rrr_arm_hmi   # or: cd src/rrr_arm_hmi && python3 -m pytest test
+# handwriting tool
+python3 -m pytest tools/handwriting
 ```
