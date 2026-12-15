@@ -121,3 +121,18 @@ def test_tablet_save_button(tmp_path):
         assert r["id"] and pngs(tmp_path) == ["mnist/A", "raw/A"]
         assert (await c.post("/api/drawing", json={"strokes": ONE, "save": "yes"})).status == 400
     run(tmp_path, scenario, saving=False)
+
+
+def test_prediction_is_returned(tmp_path):
+    class Fake:
+        def read(self, img):
+            assert img.shape == (28, 28)
+            return {"label": "1", "confidence": 0.9, "turn": 0, "top": [["1", 0.9]]}
+
+    async def go():
+        server = Server(Dataset(tmp_path), ["1"], False, "http://pc:8080/", Fake())
+        async with TestClient(TestServer(server.app())) as c:
+            r = await (await c.post("/api/drawing", json={"strokes": ONE, "label": "1"})).json()
+            assert r["prediction"]["label"] == "1"
+            assert (await (await c.get("/pc/state")).json())["last"]["prediction"]["confidence"] == 0.9
+    asyncio.run(go())

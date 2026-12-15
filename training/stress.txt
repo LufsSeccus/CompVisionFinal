@@ -1,0 +1,57 @@
+# Tablet drawings that are not plain capital handwriting. They never go into training.
+#   lowercase / decorated -> tested separately as the stress test
+#   junk                  -> not used at all
+# Format: <category> <label>/<file> (files in ~/handwriting_data/{raw,mnist}/). Edit freely.
+
+lowercase A/20261215_093437_102043_HumongousDih.png
+lowercase A/20261215_093438_840598_HumongousDih.png
+lowercase A/20261215_093454_905135_HumongousDih.png
+lowercase A/20261215_093500_533719_HumongousDih.png
+lowercase A/20261215_093502_272246_HumongousDih.png
+lowercase A/20261215_094041_206329_HumongousDih.png
+lowercase B/20261215_093430_753402_HumongousDih.png
+lowercase B/20261215_093433_721703_HumongousDih.png
+lowercase B/20261215_094103_918041_HumongousDih.png
+lowercase B/20261215_094105_605842_HumongousDih.png
+lowercase B/20261215_094106_985574_HumongousDih.png
+lowercase B/20261215_094108_419600_HumongousDih.png
+lowercase B/20261215_094109_442028_HumongousDih.png
+lowercase B/20261215_094110_567080_HumongousDih.png
+lowercase B/20261215_094111_592448_HumongousDih.png
+lowercase B/20261215_094112_614668_HumongousDih.png
+lowercase B/20261215_094113_536960_HumongousDih.png
+lowercase B/20261215_094114_865624_HumongousDih.png
+lowercase B/20261215_094115_591659_HumongousDih.png
+lowercase B/20261215_094157_642328_HumongousDih.png
+decorated A/20261215_093646_402789_HumongousDih.png
+decorated A/20261215_093752_248646_HumongousDih.png
+decorated A/20261215_093841_572605_HumongousDih.png
+decorated A/20261215_093900_722322_HumongousDih.png
+decorated A/20261215_094003_339510_HumongousDih.png
+decorated A/20261215_094006_791218_HumongousDih.png
+decorated A/20261215_094009_001444_HumongousDih.png
+decorated A/20261215_094013_678876_HumongousDih.png
+decorated A/20261215_094036_801016_HumongousDih.png
+decorated B/20261215_093425_228774_HumongousDih.png
+decorated B/20261215_093427_583116_HumongousDih.png
+decorated B/20261215_093509_442152_HumongousDih.png
+decorated B/20261215_093822_933662_HumongousDih.png
+decorated B/20261215_093826_632657_HumongousDih.png
+decorated B/20261215_093831_237333_HumongousDih.png
+decorated B/20261215_093856_408692_HumongousDih.png
+decorated B/20261215_094033_338591_HumongousDih.png
+decorated B/20261215_094053_825329_HumongousDih.png
+decorated B/20261215_094119_169781_HumongousDih.png
+decorated C/20261215_093513_223544_HumongousDih.png
+decorated C/20261215_093836_967403_HumongousDih.png
+decorated C/20261215_093913_720047_HumongousDih.png
+decorated C/20261215_093937_018574_HumongousDih.png
+decorated C/20261215_094025_621286_HumongousDih.png
+decorated C/20261215_094126_531851_HumongousDih.png
+decorated C/20261215_094129_735311_HumongousDih.png
+decorated C/20261215_094133_602983_HumongousDih.png
+decorated C/20261215_094142_296007_HumongousDih.png
+decorated C/20261215_094151_298461_HumongousDih.png
+decorated C/20261215_094210_028019_HumongousDih.png
+junk 1/20261215_093049_940337_anon.png
+junk C/20261215_094219_138203_bruh.png

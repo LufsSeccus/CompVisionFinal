@@ -27,7 +27,7 @@ a learning problem.
 | Operator HMI and arm simulator | `src/rrr_arm_hmi/` | done |
 | Tablet capture of handwriting | `tools/handwriting/` | done |
 | Dataset: MNIST/EMNIST subset, tablet drawings, camera photos | outside git | to do |
-| CNN design, training, evaluation | `training/` (planned) | to do |
+| CNN design, training, evaluation | `training/` | v1 and v1-rot trained (see `docs/DEVLOG.md`) |
 | Vision node: camera, label detection, CNN inference | `src/rrr_vision/` (planned) | to do |
 | Sorting logic: class → bin, pick and place | in `src/rrr_vision/` (planned) | to do |
 
@@ -59,7 +59,13 @@ tools/handwriting/            training-data capture for the CNN (plain Python, n
   server.py                     web server: tablet page, PC page
   imaging.py                    strokes -> 280x280 and MNIST-style 28x28 images
   dataset.py                    labelled image folders
-training/                     (planned) CNN model, training and evaluation, not a ROS package
+training/                     CNN model, training and evaluation, not a ROS package
+  model.py, data.py             CNN v1, dataset (MNIST + EMNIST + tablet drawings)
+  augment.py, train.py          augmentation, training, ONNX export, metrics
+  figures.py                    report figures -> training/runs/<run>/
+  recognizer.py                 runs a trained model with OpenCV only (tablet server, vision node)
+  stress.txt                    tablet drawings kept out of training (stress test, junk)
+  runs/v1, runs/v1-rot          trained models: upright (±25°) and any angle (default)
 src/rrr_vision/               (planned) ROS 2 node: camera, CNN inference, sorting
 docs/ros_topics.pdf           ROS topic tree and node graph (rebuild: docs/build.sh)
 docs/DEVLOG.md                dev log: progress, decisions, background notes for the report
@@ -258,7 +264,9 @@ python3 tools/handwriting/server.py --labels 1,2,3,4,A,B,C
    The **Pen** slider sets the line width. The tablet remembers it, and the saved image
    uses the same width. Varying it between writers gives the CNN more varied training data.
    Hold the tablet sideways for the biggest drawing area; **Full screen** hides the browser bars.
-3. **Save** on the tablet saves the drawing straight away. **Send** only shows it on the
+3. With a trained model (default `training/runs/v1-rot/model.onnx`, `--model` to change,
+   `--model ''` for none), the tablet and the PC page show what the CNN reads.
+4. **Save** on the tablet saves the drawing straight away. **Send** only shows it on the
    PC: check it there and press **Space** to save it. *Label folder* starts at the
    label picked on the tablet; change it to correct a wrong label (this also moves a drawing
    that is already saved). *Dataset folder* sets where the files go, e.g. separate folders
@@ -281,6 +289,25 @@ same `imaging.to_mnist()`.
 
 The tablet page has no password, so anyone on the network can send drawings; use it on a
 trusted network. The PC page only opens on the PC itself.
+
+## Training the CNN
+
+```bash
+python3 -m venv --system-site-packages ~/venvs/cv          # once
+~/venvs/cv/bin/pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+~/venvs/cv/bin/pip install "onnx==1.17.*" "numpy<2"         # numpy 2 breaks the system OpenCV
+source ~/venvs/cv/bin/activate
+python -c "import torchvision as tv; tv.datasets.MNIST('$HOME/datasets', download=True); tv.datasets.MNIST('$HOME/datasets', train=False, download=True); tv.datasets.EMNIST('$HOME/datasets', split='byclass', download=True)"   # once, ~560 MB
+python training/train.py --max-angle 180 --out training/runs/v1-rot   # the default model
+python training/train.py --help     # data folders, held-out writer, epochs, learning rate
+```
+
+A run writes
+to `training/runs/v1/`: `best.pt` (PyTorch weights), `model.onnx` (also loads in OpenCV's
+`cv2.dnn`), `metrics.json`, `history.csv` and figures: training curves, confusion matrices,
+reject threshold, layer-1 filters, feature maps, wrong predictions and `suspects` (tablet
+drawings least like their label, worth checking). The model expects 28x28 white-on-black
+images prepared with `tools/handwriting/imaging.to_mnist()`, values 0..1.
 
 ## Tests
 

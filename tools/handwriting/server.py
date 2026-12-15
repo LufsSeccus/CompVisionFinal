@@ -22,6 +22,21 @@ import imaging
 from dataset import UNLABELED, Dataset, check_name
 
 WEB = Path(__file__).parent / "web"
+REPO = Path(__file__).resolve().parents[2]
+DEFAULT_MODEL = REPO / "training" / "runs" / "v1-rot" / "model.onnx"
+
+
+def load_recognizer(path: str):
+    """The trained CNN (ONNX, run by OpenCV), or None to run without it."""
+    if not path:
+        return None
+    if not Path(path).exists():
+        print(f"CNN    : off ({path} not found; train it or pass --model)", flush=True)
+        return None
+    import sys
+    sys.path.insert(0, str(REPO / "training"))
+    from recognizer import Recognizer
+    return Recognizer(path)
 
 
 def lan_ip() -> str:
@@ -35,9 +50,11 @@ def lan_ip() -> str:
 
 
 class Server:
-    def __init__(self, dataset: Dataset, labels: list[str], saving: bool, tablet_url: str):
+    def __init__(self, dataset: Dataset, labels: list[str], saving: bool, tablet_url: str,
+                 recognizer=None):
         self.dataset, self.labels, self.saving = dataset, labels, saving
         self.tablet_url = tablet_url
+        self.recognizer = recognizer
         self.seq = 0                # drawings received, tells the PC page to refresh
         self.last = None            # {"label", "writer", "id"} of the last drawing
         self.last_images = {}       # "raw" / "mnist" -> image array
@@ -120,10 +137,11 @@ class Server:
         sample_id = None
         if self.saving or save:      # the tablet's Save button saves even without auto-save
             sample_id = self._save(raw, mnist, label, writer)
-        self.last = {"label": label, "writer": writer, "id": sample_id}
+        prediction = self.recognizer.read(mnist) if self.recognizer else None
+        self.last = {"label": label, "writer": writer, "id": sample_id, "prediction": prediction}
         self.last_images = {"raw": raw, "mnist": mnist}
         self.seq += 1
-        return web.json_response({"id": sample_id, **self._state()})
+        return web.json_response({"id": sample_id, "prediction": prediction, **self._state()})
 
     async def undo(self, request):
         sample_id = (await self._json(request)).get("id")
@@ -216,6 +234,8 @@ def main(argv=None):
                     help="comma-separated classes (default: %(default)s)")
     ap.add_argument("--port", type=int, default=8080)
     ap.add_argument("--ip", help="PC address shown to the tablet (default: auto-detect)")
+    ap.add_argument("--model", default=str(DEFAULT_MODEL),
+                    help="trained CNN (.onnx) that reads each drawing; '' = off (default: %(default)s)")
     args = ap.parse_args(argv)
     try:
         labels = [check_name(s.strip(), "") for s in args.labels.split(",") if s.strip()]
@@ -224,10 +244,12 @@ def main(argv=None):
 
     dataset = Dataset(args.data_dir)
     url = f"http://{args.ip or lan_ip()}:{args.port}/"
-    server = Server(dataset, labels, args.save, url)
+    server = Server(dataset, labels, args.save, url, load_recognizer(args.model))
     print(f"Tablet : {url}   (same Wi-Fi as this PC)\n"
           f"PC     : http://localhost:{args.port}/pc\n"
           f"Saving : {'automatic' if args.save else 'press Space on the PC page'} -> {dataset.root}", flush=True)
+    if server.recognizer:
+        print(f"CNN    : {args.model}", flush=True)
     web.run_app(server.app(), host="0.0.0.0", port=args.port, print=None, access_log=None)
 
 

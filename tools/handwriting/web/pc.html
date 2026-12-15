@@ -34,6 +34,7 @@
 <div class="grid">
   <section class="pics">
     <h2>Last drawing: <span id="label">none yet</span></h2>
+    <p id="cnn" hidden></p>
     <img id="raw" alt="As drawn"> <img id="mnist" alt="28x28 version">
     <p><label for="target">Label folder</label> <select id="target"></select>
       <button id="save" disabled>Save (Space)</button>
@@ -68,6 +69,14 @@ async function refresh() {
   const last = state.last;
   $("undo").disabled = !(last && last.id);
   if (last) $("label").textContent = `${last.label} by ${last.writer} (${last.id ? "saved" : "not saved"})`;
+  const p = last && last.prediction;
+  $("cnn").hidden = !p;
+  if (p) {
+    const pct = v => Math.round(100 * v) + "%";
+    const others = p.top.slice(1).map(([c, v]) => `${c} ${pct(v)}`).join(", ");
+    const differs = last.label !== "unlabeled" && p.label !== last.label ? ` (differs from the label ${last.label})` : "";
+    $("cnn").textContent = `CNN reads ${p.label} ${pct(p.confidence)}${differs}. Next: ${others}`;
+  }
   if (last && (state.seq !== seq || last.label !== shownLabel)) {    // follow the drawing's label
     shownLabel = last.label;
     const names = [...new Set([...state.labels, ...Object.keys(state.counts), last.label])];

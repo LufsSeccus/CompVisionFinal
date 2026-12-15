@@ -1,0 +1,789 @@
+{
+ "classes": [
+  "1",
+  "2",
+  "3",
+  "4",
+  "A",
+  "B",
+  "C"
+ ],
+ "parameters": 467623,
+ "args": {
+  "datasets": "~/datasets",
+  "tablet": "~/handwriting_data",
+  "holdout": "HumongousDih",
+  "per_class": 3000,
+  "per_class_val": 500,
+  "tablet_repeat": 10,
+  "stress": "/home/lufsseccus/ros2_ws/src/CompVisionFinal/training/stress.txt",
+  "max_angle": 25.0,
+  "epochs": 20,
+  "batch": 128,
+  "lr": 0.001,
+  "target_acc": 0.99,
+  "seed": 0,
+  "out": "training/runs/v1"
+ },
+ "sizes": {
+  "public_train": 21000,
+  "tablet_train": 217,
+  "public_val": 3500,
+  "tablet_val": 53,
+  "holdout": 52,
+  "stress": 50
+ },
+ "skipped_tablet": [
+  "3/20261215_093518_262260_bruh.png",
+  "4/20261215_094011_216150_bruh.png",
+  "4/20261215_094013_673235_bruh.png",
+  "4/20261215_094015_926027_bruh.png",
+  "4/20261215_094018_684424_bruh.png",
+  "4/20261215_094021_550545_bruh.png",
+  "4/20261215_094024_927147_bruh.png",
+  "4/20261215_094027_384075_bruh.png",
+  "4/20261215_094029_735314_bruh.png",
+  "4/20261215_094032_193971_bruh.png",
+  "4/20261215_094034_753592_bruh.png",
+  "4/20261215_094037_518442_bruh.png"
+ ],
+ "excluded_tablet": {
+  "lowercase": 20,
+  "decorated": 30,
+  "junk": 2
+ },
+ "best_epoch": 13,
+ "train_minutes": 6.1,
+ "onnx_max_diff": 4.76837158203125e-06,
+ "results": {
+  "public_val": {
+   "n": 3500,
+   "acc": 0.9957143068313599,
+   "confusion": [
+    [
+     497,
+     0,
+     2,
+     0,
+     0,
+     0,
+     1
+    ],
+    [
+     0,
+     498,
+     0,
+     0,
+     1,
+     0,
+     1
+    ],
+    [
+     0,
+     1,
+     498,
+     0,
+     0,
+     1,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     497,
+     3,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     1,
+     499,
+     0,
+     0
+    ],
+    [
+     0,
+     1,
+     2,
+     0,
+     0,
+     496,
+     1
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     500
+    ]
+   ]
+  },
+  "tablet_val": {
+   "n": 53,
+   "acc": 0.9622641801834106,
+   "confusion": [
+    [
+     9,
+     1,
+     1,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     10,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     10,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     10,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     4,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     4,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     4
+    ]
+   ]
+  },
+  "holdout": {
+   "n": 52,
+   "acc": 0.9038461446762085,
+   "confusion": [
+    [
+     1,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     1,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     5,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     4,
+     8,
+     1,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     6,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     26
+    ]
+   ]
+  },
+  "stress": {
+   "n": 50,
+   "acc": 0.6800000071525574,
+   "confusion": [
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     2,
+     0,
+     2,
+     11,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     2,
+     22,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     10,
+     1
+    ]
+   ]
+  },
+  "threshold": {
+   "chosen": 0.3,
+   "target_acc": 0.99,
+   "validation": {
+    "threshold": 0.3,
+    "accepted_acc": 0.9952152967453003,
+    "rejected": 0.0
+   },
+   "holdout": {
+    "threshold": 0.3,
+    "accepted_acc": 0.9038461446762085,
+    "rejected": 0.0
+   }
+  }
+ },
+ "threshold_curve": [
+  {
+   "threshold": 0.3,
+   "accepted_acc": 0.9952152967453003,
+   "rejected": 0.0
+  },
+  {
+   "threshold": 0.31,
+   "accepted_acc": 0.9952152967453003,
+   "rejected": 0.0
+  },
+  {
+   "threshold": 0.32,
+   "accepted_acc": 0.9952152967453003,
+   "rejected": 0.0
+  },
+  {
+   "threshold": 0.33,
+   "accepted_acc": 0.9952152967453003,
+   "rejected": 0.0
+  },
+  {
+   "threshold": 0.34,
+   "accepted_acc": 0.9952152967453003,
+   "rejected": 0.0
+  },
+  {
+   "threshold": 0.35,
+   "accepted_acc": 0.9952152967453003,
+   "rejected": 0.0
+  },
+  {
+   "threshold": 0.36,
+   "accepted_acc": 0.9952152967453003,
+   "rejected": 0.0
+  },
+  {
+   "threshold": 0.37,
+   "accepted_acc": 0.9952152967453003,
+   "rejected": 0.0
+  },
+  {
+   "threshold": 0.38,
+   "accepted_acc": 0.9952152967453003,
+   "rejected": 0.0
+  },
+  {
+   "threshold": 0.39,
+   "accepted_acc": 0.9952152967453003,
+   "rejected": 0.0
+  },
+  {
+   "threshold": 0.4,
+   "accepted_acc": 0.9952152967453003,
+   "rejected": 0.0
+  },
+  {
+   "threshold": 0.41,
+   "accepted_acc": 0.9952152967453003,
+   "rejected": 0.0
+  },
+  {
+   "threshold": 0.42,
+   "accepted_acc": 0.9952139854431152,
+   "rejected": 0.00028145313262939453
+  },
+  {
+   "threshold": 0.43,
+   "accepted_acc": 0.9952139854431152,
+   "rejected": 0.00028145313262939453
+  },
+  {
+   "threshold": 0.44,
+   "accepted_acc": 0.9952139854431152,
+   "rejected": 0.00028145313262939453
+  },
+  {
+   "threshold": 0.45,
+   "accepted_acc": 0.9952139854431152,
+   "rejected": 0.00028145313262939453
+  },
+  {
+   "threshold": 0.46,
+   "accepted_acc": 0.9952139854431152,
+   "rejected": 0.00028145313262939453
+  },
+  {
+   "threshold": 0.47,
+   "accepted_acc": 0.9952139854431152,
+   "rejected": 0.00028145313262939453
+  },
+  {
+   "threshold": 0.48,
+   "accepted_acc": 0.9952139854431152,
+   "rejected": 0.00028145313262939453
+  },
+  {
+   "threshold": 0.49,
+   "accepted_acc": 0.9952139854431152,
+   "rejected": 0.00028145313262939453
+  },
+  {
+   "threshold": 0.5,
+   "accepted_acc": 0.9952126145362854,
+   "rejected": 0.0005629062652587891
+  },
+  {
+   "threshold": 0.51,
+   "accepted_acc": 0.9952126145362854,
+   "rejected": 0.0005629062652587891
+  },
+  {
+   "threshold": 0.52,
+   "accepted_acc": 0.9952126145362854,
+   "rejected": 0.0005629062652587891
+  },
+  {
+   "threshold": 0.53,
+   "accepted_acc": 0.9952085614204407,
+   "rejected": 0.0014072656631469727
+  },
+  {
+   "threshold": 0.54,
+   "accepted_acc": 0.9952085614204407,
+   "rejected": 0.0014072656631469727
+  },
+  {
+   "threshold": 0.55,
+   "accepted_acc": 0.9954891204833984,
+   "rejected": 0.0016887187957763672
+  },
+  {
+   "threshold": 0.56,
+   "accepted_acc": 0.9954891204833984,
+   "rejected": 0.0016887187957763672
+  },
+  {
+   "threshold": 0.57,
+   "accepted_acc": 0.9954891204833984,
+   "rejected": 0.0016887187957763672
+  },
+  {
+   "threshold": 0.58,
+   "accepted_acc": 0.995768666267395,
+   "rejected": 0.0022516250610351562
+  },
+  {
+   "threshold": 0.59,
+   "accepted_acc": 0.9957674741744995,
+   "rejected": 0.0025330781936645508
+  },
+  {
+   "threshold": 0.6,
+   "accepted_acc": 0.9957674741744995,
+   "rejected": 0.0025330781936645508
+  },
+  {
+   "threshold": 0.61,
+   "accepted_acc": 0.9960474371910095,
+   "rejected": 0.00309598445892334
+  },
+  {
+   "threshold": 0.62,
+   "accepted_acc": 0.9960451722145081,
+   "rejected": 0.003658890724182129
+  },
+  {
+   "threshold": 0.63,
+   "accepted_acc": 0.9960451722145081,
+   "rejected": 0.003658890724182129
+  },
+  {
+   "threshold": 0.64,
+   "accepted_acc": 0.9960451722145081,
+   "rejected": 0.003658890724182129
+  },
+  {
+   "threshold": 0.65,
+   "accepted_acc": 0.9960451722145081,
+   "rejected": 0.003658890724182129
+  },
+  {
+   "threshold": 0.66,
+   "accepted_acc": 0.9968900084495544,
+   "rejected": 0.0045032501220703125
+  },
+  {
+   "threshold": 0.67,
+   "accepted_acc": 0.9968900084495544,
+   "rejected": 0.0045032501220703125
+  },
+  {
+   "threshold": 0.68,
+   "accepted_acc": 0.9968900084495544,
+   "rejected": 0.0045032501220703125
+  },
+  {
+   "threshold": 0.69,
+   "accepted_acc": 0.9968891143798828,
+   "rejected": 0.004784703254699707
+  },
+  {
+   "threshold": 0.7,
+   "accepted_acc": 0.9968891143798828,
+   "rejected": 0.004784703254699707
+  },
+  {
+   "threshold": 0.71,
+   "accepted_acc": 0.9968891143798828,
+   "rejected": 0.004784703254699707
+  },
+  {
+   "threshold": 0.72,
+   "accepted_acc": 0.9971703290939331,
+   "rejected": 0.005347609519958496
+  },
+  {
+   "threshold": 0.73,
+   "accepted_acc": 0.9971703290939331,
+   "rejected": 0.005347609519958496
+  },
+  {
+   "threshold": 0.74,
+   "accepted_acc": 0.9971703290939331,
+   "rejected": 0.005347609519958496
+  },
+  {
+   "threshold": 0.75,
+   "accepted_acc": 0.9971703290939331,
+   "rejected": 0.005347609519958496
+  },
+  {
+   "threshold": 0.76,
+   "accepted_acc": 0.9971703290939331,
+   "rejected": 0.005347609519958496
+  },
+  {
+   "threshold": 0.77,
+   "accepted_acc": 0.9971703290939331,
+   "rejected": 0.005347609519958496
+  },
+  {
+   "threshold": 0.78,
+   "accepted_acc": 0.9974518418312073,
+   "rejected": 0.005910515785217285
+  },
+  {
+   "threshold": 0.79,
+   "accepted_acc": 0.99745112657547,
+   "rejected": 0.00619196891784668
+  },
+  {
+   "threshold": 0.8,
+   "accepted_acc": 0.9977337121963501,
+   "rejected": 0.006473422050476074
+  },
+  {
+   "threshold": 0.81,
+   "accepted_acc": 0.9977330565452576,
+   "rejected": 0.006754875183105469
+  },
+  {
+   "threshold": 0.82,
+   "accepted_acc": 0.9977318048477173,
+   "rejected": 0.007317781448364258
+  },
+  {
+   "threshold": 0.83,
+   "accepted_acc": 0.9977311491966248,
+   "rejected": 0.007599234580993652
+  },
+  {
+   "threshold": 0.84,
+   "accepted_acc": 0.9977311491966248,
+   "rejected": 0.007599234580993652
+  },
+  {
+   "threshold": 0.85,
+   "accepted_acc": 0.9982959628105164,
+   "rejected": 0.009006500244140625
+  },
+  {
+   "threshold": 0.86,
+   "accepted_acc": 0.9982954263687134,
+   "rejected": 0.00928795337677002
+  },
+  {
+   "threshold": 0.87,
+   "accepted_acc": 0.9982954263687134,
+   "rejected": 0.00928795337677002
+  },
+  {
+   "threshold": 0.88,
+   "accepted_acc": 0.9982954263687134,
+   "rejected": 0.00928795337677002
+  },
+  {
+   "threshold": 0.89,
+   "accepted_acc": 0.9982954263687134,
+   "rejected": 0.00928795337677002
+  },
+  {
+   "threshold": 0.9,
+   "accepted_acc": 0.9982954263687134,
+   "rejected": 0.00928795337677002
+  },
+  {
+   "threshold": 0.91,
+   "accepted_acc": 0.9982949495315552,
+   "rejected": 0.009569406509399414
+  },
+  {
+   "threshold": 0.92,
+   "accepted_acc": 0.9982935190200806,
+   "rejected": 0.010413706302642822
+  },
+  {
+   "threshold": 0.93,
+   "accepted_acc": 0.9982925653457642,
+   "rejected": 0.010976612567901611
+  },
+  {
+   "threshold": 0.94,
+   "accepted_acc": 0.9982920289039612,
+   "rejected": 0.011258065700531006
+  },
+  {
+   "threshold": 0.95,
+   "accepted_acc": 0.9985746741294861,
+   "rejected": 0.012665331363677979
+  },
+  {
+   "threshold": 0.96,
+   "accepted_acc": 0.9988580942153931,
+   "rejected": 0.014072597026824951
+  },
+  {
+   "threshold": 0.97,
+   "accepted_acc": 0.9988564848899841,
+   "rejected": 0.015479862689971924
+  },
+  {
+   "threshold": 0.98,
+   "accepted_acc": 0.9988548755645752,
+   "rejected": 0.016887128353118896
+  },
+  {
+   "threshold": 0.99,
+   "accepted_acc": 0.9988499283790588,
+   "rejected": 0.021108925342559814
+  },
+  {
+   "threshold": 0.995,
+   "accepted_acc": 0.9988436102867126,
+   "rejected": 0.02645653486251831
+  },
+  {
+   "threshold": 0.999,
+   "accepted_acc": 0.9994121193885803,
+   "rejected": 0.04249930381774902
+  }
+ ],
+ "suspects": [
+  {
+   "file": "C/20261215_094151_298461_HumongousDih.png",
+   "p_label": 0.0,
+   "predicted": "B"
+  },
+  {
+   "file": "C/20261215_094129_735311_HumongousDih.png",
+   "p_label": 0.0,
+   "predicted": "B"
+  },
+  {
+   "file": "C/20261215_094142_296007_HumongousDih.png",
+   "p_label": 0.0,
+   "predicted": "B"
+  },
+  {
+   "file": "C/20261215_094133_602983_HumongousDih.png",
+   "p_label": 0.0,
+   "predicted": "B"
+  },
+  {
+   "file": "A/20261215_093805_736664_HumongousDih.png",
+   "p_label": 0.0,
+   "predicted": "B"
+  },
+  {
+   "file": "C/20261215_093836_967403_HumongousDih.png",
+   "p_label": 0.0,
+   "predicted": "B"
+  },
+  {
+   "file": "C/20261215_094210_028019_HumongousDih.png",
+   "p_label": 0.0,
+   "predicted": "B"
+  },
+  {
+   "file": "C/20261215_094025_621286_HumongousDih.png",
+   "p_label": 0.0,
+   "predicted": "B"
+  },
+  {
+   "file": "A/20261215_093803_103794_HumongousDih.png",
+   "p_label": 0.0,
+   "predicted": "4"
+  },
+  {
+   "file": "1/20261215_093049_940337_anon.png",
+   "p_label": 0.0002,
+   "predicted": "2"
+  },
+  {
+   "file": "C/20261215_094126_531851_HumongousDih.png",
+   "p_label": 0.0068,
+   "predicted": "B"
+  },
+  {
+   "file": "A/20261215_093757_782299_HumongousDih.png",
+   "p_label": 0.0087,
+   "predicted": "4"
+  },
+  {
+   "file": "A/20261215_093755_418549_HumongousDih.png",
+   "p_label": 0.0222,
+   "predicted": "4"
+  },
+  {
+   "file": "B/20261215_094119_169781_HumongousDih.png",
+   "p_label": 0.0231,
+   "predicted": "A"
+  },
+  {
+   "file": "C/20261215_093937_018574_HumongousDih.png",
+   "p_label": 0.0418,
+   "predicted": "B"
+  }
+ ]
+}

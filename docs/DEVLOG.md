@@ -5,6 +5,115 @@ Background notes for the report are at the end.
 
 ---
 
+## 2026-12-15 (evening): stress test, rotation, live recognition on the tablet
+
+**Stress test.** `training/stress.txt` lists tablet drawings that are not plain capitals:
+20 lowercase (`a`, `b`), 30 decorated (calligraphic, star-shaped, looped, odd forms), all from
+`HumongousDih`, plus 2 junk drawings from other writers. Lowercase and decorated never go into
+training and are tested separately as the stress test; junk is not used at all. The held-out
+test is now the writer's 52 plain drawings (5 of them are A's turned sideways or upside down).
+Decided: decorated forms are only a stress test, not a goal.
+
+**Rotation.** An overhead camera sees blocks at any angle. Two approaches compared, test
+images turned to random angles:
+
+| Model | Held-out plain, any angle | MNIST/EMNIST, any angle | MNIST/EMNIST upright |
+|---|---|---|---|
+| v1 (trained ±25°) | 42 % | 53 % | **99.3 %** |
+| v1 + best of the 4 quarter turns | 94 % | 92 % | 96 % |
+| **v1-rot** (trained at any angle, `--max-angle 180`) | **94 %** | **95 %** | 96 % |
+
+Retrained results (best epoch; tablet test sets are small, ±4 % from one or two drawings):
+
+| Run | MNIST/EMNIST val | Tablet val (53) | Held-out plain (52) | Stress (50) |
+|---|---|---|---|---|
+| v1 | 99.6 % | 96 % | 90 % (the 4 misses: turned A's → 4) | 68 % (C → B ×10) |
+| v1-rot | 96.8 % | 89 % | 92 % | 22 % |
+
+Choice: **v1-rot is the default**. It reads any angle without turning the label upright
+first, which keeps the camera pipeline simple. The cost is 3 points on upright labels and
+more mix-ups of shapes that look alike when turned (`1`/`4`, `A`/`2`/`4`, `C`/`3`; a plain
+computer-drawn `C` came out 53 % C / 45 % 3). v1 stays available for setups where labels are
+always upright. If the camera can tell the label's orientation (e.g. a line under the
+character), v1 + best of 4 turns, or a v1 trained ±45°, would avoid most of these mix-ups.
+
+**Live recognition.** `training/recognizer.py` runs the ONNX model with OpenCV only (no
+PyTorch); the vision node can reuse it. The tablet server loads
+`training/runs/v1-rot/model.onnx` by default (`--model` to change, `--model ''` to switch off).
+After Send/Save the tablet shows the CNN's answer and confidence; the PC page also shows the
+next two classes and says when the answer differs from the chosen label.
+
+**Next:** draw on the tablet to see how v1-rot behaves on new handwriting, especially
+`1`/`4`, `A`/`4` and `C`/`3`; then camera and bin layout.
+
+---
+
+## 2026-12-15 (afternoon): CNN v1 trained
+
+**Done**
+- `training/`: `model.py` (CNN v1), `data.py` (dataset), `augment.py`, `train.py`,
+  `figures.py`. Run: `source ~/venvs/cv/bin/activate && python training/train.py`.
+  Output in `training/runs/v1/` (weights, ONNX, metrics, figures).
+- Downloaded MNIST and EMNIST to `~/datasets` (2.3 GB unpacked).
+- Added `onnx` 1.17 to the environment. Newer `onnx` pulls in numpy 2, which breaks the system
+  OpenCV (built for numpy 1); keep numpy < 2 in `~/venvs/cv`.
+
+**Data used**
+- Public: 3,000 training + 500 validation images per class (21,000 + 3,500). Validation comes
+  from the official MNIST/EMNIST test splits. EMNIST orientation checked visually.
+- Tablet: 374 drawings. 12 were deleted from `raw/` but still in `mnist/`; training now
+  skips drawings without a `raw/` copy (raw/ is what people review).
+- Held out: writer `HumongousDih`, 102 drawings (95 letters, 7 digits, so it tests letters far
+  better than digits). The other writers: 218 training, 54 validation (80/20 per class).
+- Tablet training images are repeated 10× per epoch (≈ 9 % of each epoch).
+
+**Results** (best epoch 15 of 20, 6.4 min on the CPU, 19 s per epoch)
+
+| Data | Images | Accuracy |
+|---|---|---|
+| MNIST/EMNIST validation | 3,500 | 99.7 % |
+| Tablet validation (writers seen in training) | 54 | 100 % |
+| **Held-out writer** (never seen) | 102 | **78.4 %** |
+
+ONNX export loads in OpenCV 4.6 and matches PyTorch to 8·10⁻⁶. BatchNorm is folded into the
+convolutions in the exported file.
+
+**Findings**
+1. **Validation is too easy.** It reached 98.8 % after one epoch. Writers seen in training,
+   and public data from the same distribution as training, say little about new writers.
+   The held-out writer is the honest number.
+2. **Most held-out errors are unusual letter forms, not tilt or blur** (`mistakes.png`):
+   lowercase `a` for A (→ 2), calligraphic `𝒜` (→ 4), A turned 90° or upside down (→ 4, B),
+   and a looped, decorated `C` (→ B, 100 % confident, 10 of 37 C's). Training has nothing like
+   them, and EMNIST is mostly plain capitals.
+3. **Confidence does not catch them.** The wrong answers come with 95–100 % confidence.
+   On the held-out writer, threshold 0.99 rejects 22 % and still accepts 11 wrong;
+   0.999 rejects 34 % and accepts 7 wrong. A threshold chosen on the easy validation data
+   comes out at 0.3 (no rejections), so the automatic choice in `train.py` is not usable yet.
+   Choose it on realistic data (camera photos), and add a "not a label" class in v2.
+4. **Rotation matters for the real system.** An overhead camera sees a block at any angle,
+   but v1 only learned ±25°. Options: (a) turn the label upright before the CNN (from the
+   label's rectangle; leaves 0/90/180/270° open → try all four, keep the most confident),
+   (b) train with any rotation (harder: a turned `4` and `A` get close). Prefer (a).
+5. Train accuracy (98 %) is below validation (99.7 %) because training images are distorted
+   and dropout is on; validation images are clean and dropout is off. Normal.
+6. The feature maps (`feature_maps.png`) match the layer roles: layer 1 edges, layer 2 stroke
+   pieces, layers 3–4 bigger parts.
+
+**Data to review** (`training/runs/v1/suspects.png` / `suspects.csv`): drawings the model
+finds least like their label, e.g. `1/20261215_093049_940337_anon.png` (looks like a `4`)
+and `C/20261215_094219_138203_bruh.png` (a small `l`). Most of the list is the held-out
+writer's decorated letters, see finding 2.
+
+**Open decision:** what counts as valid handwriting on a label? Plain capitals, tilted and
+blurry (the brief), or also decorated and lowercase forms? If plain only, remove the
+decorated drawings or keep them as a separate stress test. If all, collect many more of them
+from several writers.
+
+**Next:** decide the question above; camera and bin layout; v2 data from real photos.
+
+---
+
 ## 2026-12-15: capture tool improvements, PyTorch, CNN v1 design
 
 **Done**

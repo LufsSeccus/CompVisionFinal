@@ -153,7 +153,9 @@ async function submit(save) {
     lastId = s.id;
     $("undo").disabled = !lastId;
     const name = label || "unlabeled";
-    message(lastId ? `Saved "${name}" (${s.counts[name]} so far)` : "Sent. Save it on the PC (Space) before sending the next one");
+    const p = s.prediction;
+    const read = p ? ` · CNN reads ${p.label} (${Math.round(100 * p.confidence)}%)` : "";
+    message((lastId ? `Saved "${name}" (${s.counts[name]} so far)` : "Sent, save it on the PC (Space)") + read);
   } catch (e) {
     strokes = sent.concat(strokes); redraw();           // keep the drawing
     message("Not sent: " + why(e));
