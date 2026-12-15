@@ -63,11 +63,13 @@ training/                     CNN model, training and evaluation, not a ROS pack
   model.py, data.py             CNN v1, dataset (MNIST + EMNIST + tablet drawings)
   augment.py, train.py          augmentation, training, ONNX export, metrics
   figures.py                    report figures -> training/runs/<run>/
+  cnn_diagram.py                draws docs/cnn_diagram.png/.pdf
   recognizer.py                 runs a trained model with OpenCV only (tablet server, vision node)
   stress.txt                    tablet drawings kept out of training (stress test, junk)
   runs/v1, runs/v1-rot          trained models: upright (±25°) and any angle (default)
 src/rrr_vision/               (planned) ROS 2 node: camera, CNN inference, sorting
 docs/ros_topics.pdf           ROS topic tree and node graph (rebuild: docs/build.sh)
+docs/cnn_diagram.png/.pdf     the CNN with a real drawing flowing through it (training/cnn_diagram.py)
 docs/DEVLOG.md                dev log: progress, decisions, background notes for the report
 ```
 

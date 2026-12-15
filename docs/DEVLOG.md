@@ -43,6 +43,10 @@ PyTorch); the vision node can reuse it. The tablet server loads
 After Send/Save the tablet shows the CNN's answer and confidence; the PC page also shows the
 next two classes and says when the answer differs from the chosen label.
 
+**Diagram for the report:** `docs/cnn_diagram.png` / `.pdf` (`training/cnn_diagram.py`): a
+real tablet `B` through v1-rot, with its actual feature maps, one learned 3×3 filter, the
+layer sizes and parameter counts, and the output probabilities (B 99.9 %).
+
 **Next:** draw on the tablet to see how v1-rot behaves on new handwriting, especially
 `1`/`4`, `A`/`4` and `C`/`3`; then camera and bin layout.
 
@@ -219,6 +223,44 @@ real photos, explained in depth in the report.
 - Low confidence: read again from a new image once; still low → reject bin.
 - Data files stay outside git (`~/handwriting_data`). File name = `<time>_<writer>.png`, so a
   writer can be held out for testing.
+
+---
+
+# Code map: `training/` (for the report)
+
+How the pieces connect: `train.py` uses `data.py` and `augment.py` to train the network in
+`model.py`, writes the results to `runs/<name>/`, and `recognizer.py` loads the exported
+`model.onnx` from there (tablet server now, vision node later).
+
+| File | Role |
+|---|---|
+| `model.py` | The network (CNN v1): 4 convolution + 2 fully connected layers, 467,623 parameters; class list `1 2 3 4 A B C`; input normalisation is inside the model. |
+| `data.py` | Builds the dataset: MNIST (digits), EMNIST ByClass (letters) and the tablet drawings, all prepared with `to_mnist()`. Splits into training, validation, held-out writer and stress test; skips drawings deleted from `raw/` and those in `stress.txt`. |
+| `augment.py` | Random distortions of every training batch: rotation, shear, shift, scale, thicker/thinner strokes, blur, faded ink, noise. |
+| `train.py` | Training (Adam, lr 0.001, cosine decay, 20 epochs, batch 128), keeps the best epoch, evaluates every split, exports ONNX (checked in OpenCV), writes metrics and figures. `--help` lists the options. |
+| `figures.py` | The report figures of a run. |
+| `recognizer.py` | Runs a trained model with OpenCV only (no PyTorch): 28×28 image in, class + confidence + next two guesses out. |
+| `cnn_diagram.py` | Draws `docs/cnn_diagram.png/.pdf`. |
+| `stress.txt` | Drawings kept out of training: `lowercase` and `decorated` = stress test, `junk` = unused. Editable. |
+
+Each run folder (`runs/v1` = trained ±25°, `runs/v1-rot` = any angle, the default):
+
+| File | Contents |
+|---|---|
+| `best.pt` | Trained weights (PyTorch). |
+| `model.onnx` | The same model, portable; used by the server and the vision node. |
+| `metrics.json` | All numbers: accuracy per split, confusion matrices, threshold curve, settings, suspects. |
+| `history.csv` | Loss and accuracy per epoch. |
+| `curves.png` | Loss and accuracy over the epochs. |
+| `confusion.png` | Confusion matrix per test set. |
+| `threshold.png` | Reject threshold: accuracy of accepted labels vs share rejected. |
+| `filters_layer1.png` | The 32 learned 3×3 filters of layer 1. |
+| `feature_maps.png` | One drawing through the four convolution layers. |
+| `mistakes.png` | Tablet drawings the model got wrong. |
+| `suspects.png` / `.csv` | Tablet drawings least like their label (possible wrong labels). |
+
+Figures for the report: `curves.png`, `confusion.png`, `filters_layer1.png`,
+`feature_maps.png` and `docs/cnn_diagram.pdf`.
 
 ---
 
