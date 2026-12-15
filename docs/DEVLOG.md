@@ -300,6 +300,74 @@ by plotting the layer-1 filters and the feature maps of one sample per layer.
 Pairs likely to be confused: `4` vs `A` (pointed shape with a crossbar) and `3` vs `B`
 (`B` ≈ `3` + vertical line).
 
+## Reading the layer-1 filter figure (`runs/<run>/filters_layer1.png`)
+Each square is one of the 32 learned filters of layer 1; each coloured cell is **one weight**
+(9 per filter). Red = positive, blue = negative, pale ≈ 0. Every filter is shaded on its own
+scale, so compare cells within a square, not between squares.
+
+How a filter is applied: it is placed on a 3×3 patch of the image, each of the 9 pixels is
+multiplied by the weight on top of it, the products are summed (then BatchNorm and ReLU), and
+the result is one pixel of the output feature map. The filter then moves one pixel and
+repeats over every position. With a 1-pixel zero border (padding) it fits 28×28 positions, so
+each filter gives a 28×28 map; 32 filters give the 28×28×32 output. The same 9 weights are
+used everywhere (weight sharing), so a pattern is found anywhere in the image, and layer 1
+has only 32 × 9 = 288 weights.
+
+With white ink (1) on black (0), a filter responds most where ink lies under its red cells and
+background under its blue cells; its red/blue layout is the pattern it looks for. In v1-rot:
+- **Oriented edges** (most filters): red on one side, blue on the other. E.g. red top row over
+  blue = the lower edge of a horizontal stroke (bars of A, B, 4); red top-left vs blue right
+  = a diagonal edge (sides of A); red left column = a vertical edge (stem of 1, B).
+- **Spot / thin-line detectors**: dark red centre, blue around = a thin stroke or stroke end,
+  which suits strokes only 2–3 px wide at 28×28.
+- **Many orientations**: v1-rot is trained on labels at any angle, so its edge filters point in
+  many directions.
+
+They look less tidy than the stripe-like filters of large photo networks: 3×3 is only 9
+numbers, and filters work as a team (BatchNorm can flip and rescale each output, layer 2
+combines all 32 maps).
+
+Only layer 1 can be drawn as flat 3×3 squares, because its input has one channel. A layer-2
+filter is 3×3×32 = 288 weights: one 3×3 slice per layer-1 map, all summed into one output
+value. That is how layer 2 combines edges into strokes and corners.
+
+Report sentence: *Layer 1 learned mostly oriented edge detectors and a few centre-surround
+spot detectors, as expected for the first layer of a CNN; because the model was trained on
+rotated labels, the edges cover many orientations.* Pair the figure with `feature_maps.png`,
+which shows what the filters find in a real drawing.
+
+## Reading the training curves (`runs/<run>/curves.png`, numbers in `history.csv`)
+One epoch = every training image seen once (23,170 images). Left: loss; right: accuracy;
+blue = training, orange = validation. Numbers below are from v1-rot.
+
+**Loss** is the cross-entropy, `−log(probability given to the correct class)`, averaged over
+the images: 0 = 100 % sure of every right answer. v1-rot starts at 1.28 (≈ 28 % on the right
+class) and validation ends at 0.13 (≈ 88 %, since e^−0.13 ≈ 0.88). Training lowers it.
+**Accuracy** is the share of images whose top guess is right: validation ends at 96 %,
+training at 83 %.
+
+What the v1-rot curves show:
+1. **Epochs 1–4: fast learning.** Training loss 1.28 → 0.65; the basic shapes come first.
+2. **Epoch 2: one bad validation epoch** (loss 1.85, accuracy 62 %). Early on the learning
+   rate is at its highest (0.001) and BatchNorm's running averages are still settling; it
+   recovers by epoch 4 without lasting effect.
+3. **Epochs 8–10: a wobble** (training loss 0.49 → 0.65, validation down to 91 %). The
+   learning rate is still fairly high, so steps sometimes overshoot. From about epoch 13 the
+   cosine schedule has made the learning rate small and both curves settle.
+4. **Training below validation**, which is expected: training images are randomly distorted
+   (any angle, blur, noise, thick/thin strokes) and dropout is on; validation images are clean
+   and dropout is off.
+5. **No overfitting.** Overfitting = training loss still falling while validation loss rises
+   (memorising). Here both flatten together.
+6. **Slight underfitting.** Training loss is still creeping down at epoch 20 (0.457 → 0.445):
+   the any-angle task is hard for this network size, so a few more epochs could add a little.
+   The upright-only v1 reached 98 % training accuracy (easier task).
+
+The saved model is the epoch with the best validation accuracy: epoch 19 (96.7 %).
+
+Report sentence: *Validation accuracy stays above training accuracy because of augmentation
+and dropout; both losses flatten together without diverging, so the model does not overfit.*
+
 ## Max pooling
 Keeps the largest value in each 2×2 block: halves width and height, keeps the strongest
 response, and makes the network tolerant to small shifts.
