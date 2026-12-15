@@ -62,6 +62,7 @@ tools/handwriting/            training-data capture for the CNN (plain Python, n
 training/                     (planned) CNN model, training and evaluation, not a ROS package
 src/rrr_vision/               (planned) ROS 2 node: camera, CNN inference, sorting
 docs/ros_topics.pdf           ROS topic tree and node graph (rebuild: docs/build.sh)
+docs/DEVLOG.md                dev log: progress, decisions, background notes for the report
 ```
 
 ## ROS 2 interface
@@ -254,17 +255,21 @@ python3 tools/handwriting/server.py --labels 1,2,3,4,A,B,C
    QR code with the tablet address.
 2. On the tablet scan the QR code, pick a label, draw, press **Send**.
    Once a stylus has been used, finger and palm touches on the canvas are ignored.
-3. On the PC check the drawing and press **Space** to save it. *Label folder* starts at the
+   The **Pen** slider sets the line width. The tablet remembers it, and the saved image
+   uses the same width. Varying it between writers gives the CNN more varied training data.
+   Hold the tablet sideways for the biggest drawing area; **Full screen** hides the browser bars.
+3. **Save** on the tablet saves the drawing straight away. **Send** only shows it on the
+   PC: check it there and press **Space** to save it. *Label folder* starts at the
    label picked on the tablet; change it to correct a wrong label (this also moves a drawing
    that is already saved). *Dataset folder* sets where the files go, e.g. separate folders
    for training and test data.
 
-Only the last drawing can be saved, so save it before the next one is sent. To save every
-drawing without checking, turn **Auto-save** on.
+Only the last drawing can be saved from the PC, so save it before the next one is sent.
+With **Auto-save** on (PC page), Send saves too.
 
 | Option | Meaning |
 |---|---|
-| `--save` | start with auto-save ON (default OFF: press Space to save) |
+| `--save` | start with auto-save ON (default OFF: Save on the tablet or Space on the PC) |
 | `--data-dir DIR` | dataset folder at start, default `~/handwriting_data` |
 | `--labels 1,2,3,4,A,B,C` | classes shown on the tablet; the default is 0-9, so pass the project's classes |
 | `--port`, `--ip` | port (8080) and the address shown to the tablet |

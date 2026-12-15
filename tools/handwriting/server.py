@@ -95,7 +95,8 @@ class Server:
 
     # -- tablet ----------------------------------------------------------
     async def tablet_page(self, request):
-        config = json.dumps({"labels": self.labels, "pen": imaging.PEN_WIDTH})
+        config = json.dumps({"labels": self.labels, "pen": imaging.PEN_WIDTH,
+                             "penRange": imaging.PEN_RANGE})
         html = (WEB / "tablet.html").read_text("utf-8").replace("__CONFIG__", config)
         return web.Response(text=html, content_type="text/html")
 
@@ -106,14 +107,18 @@ class Server:
         body = await self._json(request)
         try:
             strokes = imaging.check_strokes(body.get("strokes"))
+            pen = imaging.check_pen(body.get("pen"))
             label = check_name(body.get("label"), UNLABELED)
             writer = check_name(body.get("writer"), "anon")
+            save = body.get("save", False)
+            if not isinstance(save, bool):
+                raise ValueError("'save' must be true or false")
         except ValueError as e:
             raise web.HTTPBadRequest(text=str(e))
-        raw = imaging.render(strokes)
+        raw = imaging.render(strokes, pen=pen)
         mnist = imaging.to_mnist(raw)
         sample_id = None
-        if self.saving:
+        if self.saving or save:      # the tablet's Save button saves even without auto-save
             sample_id = self._save(raw, mnist, label, writer)
         self.last = {"label": label, "writer": writer, "id": sample_id}
         self.last_images = {"raw": raw, "mnist": mnist}

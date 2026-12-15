@@ -5,7 +5,8 @@ import cv2
 import numpy as np
 
 RAW_SIZE = 280          # px, full drawing
-PEN_WIDTH = 0.07        # fraction of the canvas side (web/tablet.html receives this value)
+PEN_WIDTH = 0.07        # default pen width, fraction of the canvas side
+PEN_RANGE = (0.02, 0.15)   # the tablet slider's range
 MNIST_SIZE = 28
 MNIST_BOX = 20          # the glyph is scaled to fit this box, as in MNIST
 MAX_POINTS = 20000
@@ -29,10 +30,22 @@ def check_strokes(strokes) -> list:
     return strokes
 
 
-def render(strokes, size: int = RAW_SIZE) -> np.ndarray:
-    """Draw the strokes as they looked on the tablet (size x size, uint8)."""
+def check_pen(pen) -> float:
+    """Validate an untrusted pen width; None means the default."""
+    if pen is None:
+        return PEN_WIDTH
+    if type(pen) not in (int, float) or not PEN_RANGE[0] <= pen <= PEN_RANGE[1]:
+        raise ValueError(f"pen width must be between {PEN_RANGE[0]} and {PEN_RANGE[1]}")
+    return float(pen)
+
+
+def render(strokes, size: int = RAW_SIZE, pen: float = PEN_WIDTH) -> np.ndarray:
+    """Draw the strokes as they looked on the tablet (size x size, uint8).
+
+    pen: line width as a fraction of the canvas side, as on the tablet.
+    """
     img = np.zeros((size, size), np.uint8)
-    width = max(1, round(PEN_WIDTH * size))
+    width = max(1, round(pen * size))
     shift = 4           # sub-pixel bits
     for stroke in strokes:
         pts = np.round(np.array(stroke, float) * size * (1 << shift)).astype(np.int32)

@@ -32,6 +32,15 @@ def test_mnist_is_centred_and_scaled():
     assert abs(xs.mean() - 13.5) <= 1 and abs(ys.mean() - 13.5) <= 1
 
 
+def test_pen_width():
+    thin, thick = (imaging.render(ONE, pen=p) for p in imaging.PEN_RANGE)
+    assert np.count_nonzero(thick) > 3 * np.count_nonzero(thin)
+    assert imaging.check_pen(None) == imaging.PEN_WIDTH
+    for bad in (0.5, 0, "0.1", True, float("nan")):
+        with pytest.raises(ValueError):
+            imaging.check_pen(bad)
+
+
 def test_tap_leaves_ink():
     assert imaging.render([[[0.5, 0.5]]]).any()
 
@@ -104,3 +113,11 @@ def test_save_from_pc_with_label_and_folder(tmp_path):
         await c.post("/pc/save", json={"seq": 1, "label": "0"})
         assert pngs(b) == ["mnist/0", "raw/0"] and len(pngs(a)) == 2
     run(a, scenario, saving=False)
+
+
+def test_tablet_save_button(tmp_path):
+    async def scenario(c):
+        r = await (await c.post("/api/drawing", json={"strokes": ONE, "label": "A", "save": True})).json()
+        assert r["id"] and pngs(tmp_path) == ["mnist/A", "raw/A"]
+        assert (await c.post("/api/drawing", json={"strokes": ONE, "save": "yes"})).status == 400
+    run(tmp_path, scenario, saving=False)
