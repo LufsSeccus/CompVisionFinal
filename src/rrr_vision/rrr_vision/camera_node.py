@@ -1,0 +1,150 @@
+"""Overhead camera -> sensor_msgs/Image.
+
+    ros2 run rrr_vision camera_node
+    ros2 run rrr_vision camera_node --ros-args -p device:=/dev/video2
+
+Parameters
+  device   path (/dev/videoN) or part of the camera's name (default "1080P Web Camera");
+           a name is looked up in /sys/class/video4linux, so the /dev number may change
+  width, height, fourcc   capture mode, default 1280x720 MJPG
+  topic    default /camera/image_raw (bgr8, sensor-data QoS like the HMI expects)
+  publish_width   width of the published image, 0 = full size (default 480). Fast DDS sends
+           local messages through shared memory only up to about 0.5 MB; bigger raw frames
+           go over UDP and most are lost (1280x720: 3.5 of 23 fps arrived, 640x360: 5 fps,
+           480x270 = 0.39 MB: all 25 fps). The camera still captures at full size.
+
+The mode is set once, before the first frame, and never changed while streaming: the
+project's cheap webcam crashed (USB timeouts, unplug needed) when modes were switched or when
+it was asked for 640x480 or uncompressed YUYV.
+"""
+from __future__ import annotations
+
+import threading
+import time
+from pathlib import Path
+
+import cv2
+import rclpy
+from rclpy.executors import ExternalShutdownException
+from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import Image
+
+
+def find_device(spec: str) -> str | None:
+    """'/dev/videoN' as given, or the capture device whose name contains spec."""
+    if spec.startswith("/dev/"):
+        return spec if Path(spec).exists() else None
+    for d in sorted(Path("/sys/class/video4linux").glob("video*"), key=lambda p: int(p.name[5:])):
+        try:
+            name, index = (d / "name").read_text().strip(), int((d / "index").read_text())
+        except (OSError, ValueError):
+            continue
+        if spec.lower() in name.lower() and index == 0:     # index 0 = image stream, 1 = metadata
+            return f"/dev/{d.name}"
+    return None
+
+
+class CameraNode(Node):
+    def __init__(self):
+        super().__init__("camera")
+        self.declare_parameter("device", "1080P Web Camera")
+        self.declare_parameter("width", 1280)
+        self.declare_parameter("height", 720)
+        self.declare_parameter("fourcc", "MJPG")
+        self.declare_parameter("topic", "/camera/image_raw")
+        self.declare_parameter("frame_id", "camera")
+        self.declare_parameter("publish_width", 480)
+        p = {n: self.get_parameter(n).value
+             for n in ("device", "width", "height", "fourcc", "topic", "frame_id", "publish_width")}
+        self.p = p
+        self.pub = self.create_publisher(Image, p["topic"], qos_profile_sensor_data)
+        self._stop = threading.Event()
+        self._frames = 0
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+        self.create_timer(5.0, self._report)
+
+    def _open(self):
+        dev = find_device(self.p["device"])
+        if dev is None:
+            self.get_logger().warn(f"camera '{self.p['device']}' not found, retrying", throttle_duration_sec=10)
+            return None
+        cap = cv2.VideoCapture(dev, cv2.CAP_V4L2)
+        if not cap.isOpened():
+            self.get_logger().warn(f"cannot open {dev}, retrying", throttle_duration_sec=10)
+            return None
+        # set the whole mode before the first read; never change it afterwards
+        cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*self.p["fourcc"]))
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.p["width"])
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.p["height"])
+        cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        got = int(cap.get(cv2.CAP_PROP_FOURCC)).to_bytes(4, "little").decode(errors="replace")
+        self.get_logger().info(f"{dev}: {int(cap.get(3))}x{int(cap.get(4))} {got} -> {self.p['topic']}")
+        return cap
+
+    def _run(self):
+        cap, failures = None, 0
+        while not self._stop.is_set():
+            if cap is None:
+                cap = self._open()
+                if cap is None:
+                    time.sleep(2.0)
+                    continue
+            ok, frame = cap.read()
+            if not ok:
+                failures += 1
+                if failures >= 3:
+                    self.get_logger().error("camera stopped sending frames; reopening "
+                                            "(if this repeats, unplug and replug it)")
+                    cap.release()
+                    cap, failures = None, 0
+                    time.sleep(2.0)
+                continue
+            failures = 0
+            if self._stop.is_set() or not rclpy.ok():
+                break                               # shutting down: the publisher is gone
+            self._publish(frame)
+        if cap is not None:
+            cap.release()
+
+    def _publish(self, frame):
+        w = self.p["publish_width"]
+        if 0 < w < frame.shape[1]:
+            frame = cv2.resize(frame, (w, round(frame.shape[0] * w / frame.shape[1])), interpolation=cv2.INTER_AREA)
+        msg = Image()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.header.frame_id = self.p["frame_id"]
+        msg.height, msg.width = frame.shape[:2]
+        msg.encoding = "bgr8"
+        msg.step = msg.width * 3
+        msg.data = frame.tobytes()
+        self.pub.publish(msg)
+        self._frames += 1
+
+    def _report(self):
+        if self._frames:
+            self.get_logger().info(f"{self._frames / 5.0:.1f} fps", throttle_duration_sec=60)
+        self._frames = 0
+
+    def destroy_node(self):
+        self._stop.set()
+        self._thread.join(timeout=3.0)
+        super().destroy_node()
+
+
+def main(args=None):
+    rclpy.init(args=args)
+    node = CameraNode()
+    try:
+        rclpy.spin(node)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+    finally:
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+
+
+if __name__ == "__main__":
+    main()

@@ -28,7 +28,7 @@ a learning problem.
 | Tablet capture of handwriting | `tools/handwriting/` | done |
 | Dataset: MNIST/EMNIST subset, tablet drawings, camera photos | outside git | to do |
 | CNN design, training, evaluation | `training/` | v1 and v1-rot trained (see `docs/DEVLOG.md`) |
-| Vision node: camera, label detection, CNN inference | `src/rrr_vision/` (planned) | to do |
+| Vision node: camera, label detection, CNN inference | `src/rrr_vision/` | camera node done; detection to do |
 | Sorting logic: class → bin, pick and place | in `src/rrr_vision/` (planned) | to do |
 
 ## Repository layout
@@ -67,7 +67,8 @@ training/                     CNN model, training and evaluation, not a ROS pack
   recognizer.py                 runs a trained model with OpenCV only (tablet server, vision node)
   stress.txt                    tablet drawings kept out of training (stress test, junk)
   runs/v1, runs/v1-rot          trained models: upright (±25°) and any angle (default)
-src/rrr_vision/               (planned) ROS 2 node: camera, CNN inference, sorting
+src/rrr_vision/               ROS 2 package: camera node (label detection, CNN, sorting to come)
+  launch/camera.launch.py       camera + HMI showing it (sim:=true adds the simulated arm)
 docs/ros_topics.pdf           ROS topic tree and node graph (rebuild: docs/build.sh)
 docs/cnn_diagram.png/.pdf     the CNN with a real drawing flowing through it (training/cnn_diagram.py)
 docs/DEVLOG.md                dev log: progress, decisions, background notes for the report
@@ -291,6 +292,34 @@ same `imaging.to_mnist()`.
 
 The tablet page has no password, so anyone on the network can send drawings; use it on a
 trusted network. The PC page only opens on the PC itself.
+
+## Camera
+
+The overhead camera is a generic USB "1080P Web Camera" (`2bdf:0280`, UVC driver). Build in the
+workspace that your shell sources (`~/ros2_ws`), then:
+
+```bash
+cd ~/ros2_ws && colcon build --packages-select rrr_vision && source install/setup.zsh
+ros2 launch rrr_vision camera.launch.py             # camera + HMI (camera panel shows it)
+ros2 launch rrr_vision camera.launch.py sim:=true   # + simulated arm
+```
+
+`camera_node` finds the camera by name, captures 1280x720 MJPG and publishes
+`/camera/image_raw` (bgr8) at 480x270 by default (`publish_width`, 0 = full size). Larger raw
+frames exceed Fast DDS's ~0.5 MB shared-memory limit and most get lost.
+
+This webcam is fragile: switching modes while streaming, asking for 640x480 or uncompressed
+YUYV, or opening and closing it many times in a row makes it stop answering on USB
+(`Failed to set UVC probe control : -110` in `journalctl -k`). Then only unplugging helps.
+The cause was USB power saving: Linux suspends the idle camera and it does not wake up. Keep it
+awake with a udev rule (once, then replug):
+
+```bash
+echo 'ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="2bdf", ATTR{idProduct}=="0280", ATTR{power/control}="on"' \
+  | sudo tee /etc/udev/rules.d/50-webcam-no-autosuspend.rules && sudo udevadm control --reload-rules
+```
+
+It also draws 500 mA (USB 2 maximum); if it hangs again, use a powered USB hub.
 
 ## Training the CNN
 

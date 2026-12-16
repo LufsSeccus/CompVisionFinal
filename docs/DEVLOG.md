@@ -5,6 +5,50 @@ Background notes for the report are at the end.
 
 ---
 
+## 2026-12-16: camera connected to ROS and the HMI
+
+**Camera:** generic USB "1080P Web Camera" (`2bdf:0280`, UVC). Works in MJPG at 1280x720
+(~25 fps) and 1920x1080 (~16 fps). No focus or exposure control through OpenCV.
+
+**Problem: the camera hangs.** It stopped answering on USB three times (kernel:
+`Failed to set UVC probe control : -110`, then device resets; only unplugging helps).
+Triggers seen: switching modes while streaming; asking for 640x480 or YUYV; opening and
+closing it about six times within a minute, even in the safe mode. The first port also gave a
+warning when plugged in. Rule: open once in MJPG 1280x720, set the mode before the first
+frame, keep it running. If it keeps hanging: powered USB hub, or another camera.
+
+**`src/rrr_vision`** (new ROS 2 package):
+- `camera_node`: finds the camera by name in `/sys/class/video4linux`, captures 1280x720
+  MJPG, publishes `/camera/image_raw` (bgr8, sensor-data QoS). Reopens after 3 failed reads.
+- `launch/camera.launch.py`: camera + HMI with its camera panel on that topic
+  (`sim:=true` adds the simulated arm, `hmi:=false` camera only).
+- Build it in `~/ros2_ws` (the workspace the shell sources), not inside the repo.
+
+**Frame-rate finding:** the node captured 23 fps but a subscriber received only 3.5 fps at
+1280x720 (2.7 MB per frame) and 5 fps at 640x360 (0.69 MB); at 480x270 (0.39 MB) all 25 fps
+arrived. Fast DDS passes local messages through shared memory only up to about 0.5 MB; larger
+ones go over UDP and are dropped (best-effort). So the node publishes 480 wide by default
+(`publish_width`, 0 = full) while still capturing at full size. For label detection the vision
+node should work on the full-size frame in the same process and publish only the smaller
+annotated image (or Fast DDS's shared-memory segment can be enlarged with an XML profile).
+
+**Fixed:** Ctrl+C made the capture thread publish after ROS had shut down (error at exit).
+
+**Root cause of the hangs: USB power saving.** Linux suspended the idle camera after 2 s
+(`power/control = auto`) and it did not wake up properly. Fix, a udev rule that keeps this
+camera model awake on any port:
+`/etc/udev/rules.d/50-webcam-no-autosuspend.rules`:
+`ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="2bdf", ATTR{idProduct}=="0280", ATTR{power/control}="on"`
+(then `sudo udevadm control --reload-rules` and replug). Since then it streams steadily:
+25 fps received on `/camera/image_raw`, shown in the HMI's camera panel. Also checked: the
+same node with the laptop's built-in camera (15 fps), and a clean Ctrl+C exit.
+The camera asks for 500 mA (the USB 2 maximum): if it becomes unstable again, use a powered hub.
+
+**Next:** mount the camera above the table, calibration, label detection, real photos for
+CNN v2.
+
+---
+
 ## 2026-12-15 (evening): stress test, rotation, live recognition on the tablet
 
 **Stress test.** `training/stress.txt` lists tablet drawings that are not plain capitals:
