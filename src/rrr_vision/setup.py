@@ -22,6 +22,7 @@ setup(
     entry_points={
         "console_scripts": [
             "camera_node = rrr_vision.camera_node:main",
+            "calibrate_node = rrr_vision.calibrate_node:main",
         ],
     },
 )

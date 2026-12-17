@@ -18,8 +18,8 @@ from __future__ import annotations
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QKeySequence
-from PyQt5.QtWidgets import (QApplication, QHBoxLayout, QMainWindow, QPushButton, QShortcut,
-                             QSplitter, QVBoxLayout, QWidget)
+from PyQt5.QtWidgets import (QApplication, QFrame, QHBoxLayout, QMainWindow, QPushButton,
+                             QScrollArea, QShortcut, QSplitter, QVBoxLayout, QWidget)
 
 from . import config as C
 from . import kinematics as K
@@ -77,15 +77,25 @@ class MainWindow(QMainWindow):
         right = QWidget()
         rl = QVBoxLayout(right)
         rl.setContentsMargins(0, 0, 0, 0)
-        rl.addWidget(self.conn)
+        # most used first: the controls, then the values, then the (set-once) connection
+        rl.addWidget(self.control)
         rl.addWidget(self.process)
-        rl.addWidget(self.control, 1)
-        right.setMinimumWidth(430)
-        right.setMaximumWidth(520)
+        rl.addWidget(self.conn)
+        rl.addStretch(1)
+        # The right column is taller than a 1080p screen leaves for it (~1380 px with the
+        # header and alarm list). In a plain layout Qt then squeezes every widget below its
+        # size and they overlap; in a scroll area they keep their size and the column scrolls.
+        right_scroll = QScrollArea()
+        right_scroll.setWidget(right)
+        right_scroll.setWidgetResizable(True)
+        right_scroll.setFrameShape(QFrame.NoFrame)
+        right_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        right_scroll.setMinimumWidth(450)
+        right_scroll.setMaximumWidth(540)
 
         body = QHBoxLayout()
         body.addWidget(left, 1)
-        body.addWidget(right)
+        body.addWidget(right_scroll)
 
         safety = QVBoxLayout()
         safety.addWidget(self.estop_btn, 1)
@@ -162,6 +172,7 @@ class MainWindow(QMainWindow):
     def _on_telemetry(self, t: Telemetry):
         self.header.set_arm_state(t.state, t.fault)
         self.process.update_telemetry(t)
+        self.control.update_telemetry(t)
         self.workspace.update_pose(K.Joints(*t.q), t.pos, t.tgt if t.state == "MOVING" else None)
 
         self.alarms.set_condition("ESTOP", t.state == "ESTOP",

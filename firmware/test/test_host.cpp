@@ -10,10 +10,11 @@
 int fails=0;
 #define CHECK(c) do{ if(!(c)){ printf("FAIL %s:%d %s\n",__FILE__,__LINE__,#c); fails++; } }while(0)
 int main(){
-  JointLimits L{{-90,-90,-90},{90,90,90}};
+  JointLimits L{{cfg::J1_MIN,cfg::J2_MIN,cfg::J3_MIN},{cfg::J1_MAX,cfg::J2_MAX,cfg::J3_MAX}};
   Kinematics k(40,75,71,L);
-  int ok=0,tot=0; double maxerr=0;
-  for(double a=-90;a<=90;a+=7.5) for(double b=-90;b<=90;b+=7.5) for(double c=-90;c<=90;c+=7.5){
+  int ok=0,tot=0; double maxerr=0; JointAngles r0;
+  for(double a=L.min[0];a<=L.max[0];a+=7.5) for(double b=L.min[1];b<=L.max[1];b+=7.5) for(double c=L.min[2];c<=L.max[2];c+=7.5){
+    if(b==0 && c==0) continue;   // straight up: on the Z axis, yaw undefined
     JointAngles q{a,b,c}; Vec3 p=k.forward(q); JointAngles r; tot++;
     // try both configs; at least one must roundtrip
     IkResult res=k.inverse(p,r,ElbowConfig::Up);
@@ -21,7 +22,9 @@ int main(){
     if(res==IkResult::Ok){ Vec3 p2=k.forward(r); double e=std::hypot(std::hypot(p.x-p2.x,p.y-p2.y),p.z-p2.z); if(e>maxerr)maxerr=e; ok++; }
   }
   printf("IK roundtrip: %d/%d solved, max pos err %.2e mm\n",ok,tot,maxerr);
-  CHECK(maxerr<1e-6);
+  CHECK(maxerr<1e-6); CHECK(ok==tot);
+  // the old ring-shaped workspace: block tops (z 20) close to the base must be reachable now
+  CHECK(k.inverse({50,0,20},r0)==IkResult::Ok); CHECK(k.inverse({140,0,20},r0)==IkResult::Ok);
   JointAngles r; CHECK(k.inverse({500,0,0},r)==IkResult::OutOfReach);
   CHECK(k.inverse({NAN,0,0},r)==IkResult::Invalid);
   Vec3 home=k.forward({0,30,60}); printf("home = %.2f %.2f %.2f\n",home.x,home.y,home.z);
@@ -37,6 +40,8 @@ int main(){
   CHECK(CommandParser::parse("JOG 1,0,-2",c,err,48) && c.a[2]==-2);
 
   ServoDriver sv; MotionController mc(k,sv); mc.begin();
+  // gripper never commanded below GRIP_MIN (closed jaws would stall and burn the servo)
+  mc.setGripper(0); CHECK(mc.gripperTarget()==cfg::GRIP_MIN); mc.setGripper(cfg::GRIP_OPEN);
   CHECK(mc.state()==ArmState::Idle);
   Vec3 tgt{100,30,60};
   CmdResult res=mc.moveLinear(tgt,40); printf("move: %s\n",res.msg); CHECK(res.ok);
@@ -52,7 +57,7 @@ int main(){
   CHECK(!mc.moveLinear({500,0,0}).ok);
   mc.emergencyStop(); CHECK(!mc.jog({1,0,0}).ok); mc.reset(); CHECK(mc.jog({1,0,0}).ok);
   CHECK(!mc.jog({50,0,0}).ok);
-  mc.setGripper(30); for(int i=0;i<100;i++){mc.update(t);t+=20;} CHECK(std::fabs(mc.gripper()-30)<1e-9);
+  mc.setGripper(cfg::GRIP_CLOSED); for(int i=0;i<100;i++){mc.update(t);t+=20;} CHECK(std::fabs(mc.gripper()-cfg::GRIP_CLOSED)<1e-9);
   CHECK(mc.home().ok);
   printf(fails?"%d FAILURES\n":"ALL PASS\n",fails); return fails;
 }

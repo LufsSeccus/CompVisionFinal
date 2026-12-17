@@ -39,7 +39,7 @@ class ProcessPanel(QGroupBox):
         self.jval, self.jbar, self.sval = [], [], []
         j.addWidget(caption("JOINT"), 0, 0)
         j.addWidget(caption("ANGLE"), 0, 1)
-        j.addWidget(caption(f"RANGE {C.JOINT_LIMITS[0][0]:.0f}…{C.JOINT_LIMITS[0][1]:+.0f}°"), 0, 3)
+        j.addWidget(caption("RANGE (limits)"), 0, 3)
         j.addWidget(caption("SERVO"), 0, 4)
         for i, (lo, hi) in enumerate(C.JOINT_LIMITS):
             j.addWidget(caption(f"J{i + 1}"), i + 1, 0)

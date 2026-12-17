@@ -71,7 +71,8 @@ IkResult Kinematics::solvePlanar(double t1, double r, double z, ElbowConfig cfg,
     const double t3_mag   = M_PI - acos(cos_phi3);
 
     // 4. Shoulder, measured from vertical.
-    const double alpha = atan2(r, zp);
+    double alpha = atan2(r, zp);
+    if (alpha < -M_PI / 2) alpha += 2.0 * M_PI;   // below and behind: +184 deg, not -176
     const double beta  = (D < kEps) ? 0.0
                          : acos(clamp1((a2_ * a2_ + D_sq - a3_ * a3_) / (2.0 * a2_ * D)));
 

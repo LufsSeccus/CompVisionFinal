@@ -8,8 +8,11 @@ from rrr_arm_hmi import protocol as P
 def test_ik_roundtrip_elbow_up_range():
     # The controller uses the elbow-up solution only (j3 >= 0); every such
     # pose inside the joint limits must be solved exactly.
-    rng = [v * 15.0 for v in range(-6, 7)]
-    for j1, j2, j3 in itertools.product(rng, rng, [v for v in rng if v >= 0]):
+    from rrr_arm_hmi import config as C
+    rngs = [[lo + k * 15.0 for k in range(int((hi - lo) // 15) + 1)] for lo, hi in C.JOINT_LIMITS]
+    for j1, j2, j3 in itertools.product(*rngs):
+        if j3 == 0 and j2 == 0:
+            continue                     # straight up: on the Z axis, yaw is undefined
         p = K.forward(K.Joints(j1, j2, j3))
         q, why = K.inverse(*p)
         assert q is not None, (j1, j2, j3, why)
@@ -31,3 +34,17 @@ def test_status_parse():
 def test_ack_parse():
     a = P.parse_ack('{"cmd":"MOVE","ok":false,"code":"UNREACHABLE","msg":"target out of reach"}')
     assert a.cmd == "MOVE" and not a.ok and a.code == "UNREACHABLE"
+
+
+def test_cylindrical_jog():
+    import math
+    from rrr_arm_hmi import config as C
+    p = (100.0, 0.0, 50.0)
+    assert K.cylindrical_delta(p, dr=5) == (5.0, 0.0, 0.0)
+    assert K.cylindrical_delta(p, dh=-2) == (0.0, 0.0, -2.0)
+    dx, dy, dz = K.cylindrical_delta(p, dtheta_deg=2)
+    r, th, _ = K.to_cylindrical(p[0] + dx, p[1] + dy, p[2] + dz)
+    assert abs(r - 100) < 1e-9 and abs(th - 2) < 1e-9         # radius kept, turned by 2 deg
+    big = K.cylindrical_delta((140.0, 0.0, 20.0), dtheta_deg=10)  # 24 mm of chord: scaled down
+    assert max(abs(v) for v in big) <= C.JOG_MAX_STEP_MM + 1e-9
+    assert K.cylindrical_delta((1.0, 1.0, 200.0), dr=1) is None

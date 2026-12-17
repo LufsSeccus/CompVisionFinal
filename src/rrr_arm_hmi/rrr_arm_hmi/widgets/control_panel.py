@@ -15,8 +15,9 @@ from __future__ import annotations
 import math
 
 from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtWidgets import (QDoubleSpinBox, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
-                             QMessageBox, QPushButton, QSlider, QVBoxLayout, QWidget)
+from PyQt5.QtWidgets import (QButtonGroup, QDoubleSpinBox, QGridLayout, QGroupBox, QHBoxLayout,
+                             QLabel, QMessageBox, QPushButton, QSizePolicy, QSlider, QVBoxLayout,
+                             QWidget)
 
 from .. import config as C
 from .. import kinematics as K
@@ -26,6 +27,9 @@ from ..arm_link import ArmLink
 from .common import caption, unit_label
 
 MOTION_STATES = ("IDLE", "MOVING")
+# (label, mm per click for R and H, deg per click for theta); 0 = hold-to-run
+JOG_STEPS = (("HOLD", 0.0, 0.0), ("10 mm · 3°", 10.0, 3.0), ("1 mm · 1°", 1.0, 1.0),
+             ("0.5 mm · 0.5°", 0.5, 0.5))
 
 
 def _spin(lo, hi, val=0.0, step=1.0, dec=1, suffix=""):
@@ -47,6 +51,7 @@ class ControlPanel(QGroupBox):
         self._online = False
         self._state = "UNKNOWN"
         self._jog_dir = (0, 0, 0)
+        self._jog_r = None
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(6, 10, 6, 6)
@@ -88,20 +93,70 @@ class ControlPanel(QGroupBox):
         self.ptp_btn.clicked.connect(lambda: self._move(linear=False))
 
         # --- jog ---------------------------------------------------------------
+        # HOLD: hold-to-run (dead-man). A step size: one click = one jog of that size, for
+        # putting the tip precisely on a spot (camera calibration).
         jog_box = QWidget()
         jg = QGridLayout(jog_box)
         jg.setContentsMargins(0, 0, 0, 0)
-        jg.addWidget(caption("JOG (HOLD TO MOVE)"), 0, 0, 1, 6)
+        jg.setHorizontalSpacing(6)
+        jg.setVerticalSpacing(6)
+        for c in range(3):
+            jg.setColumnStretch(c, 1)
+        mode_row_cap = caption("JOG")
+        mode_row = QHBoxLayout()
+        mode_row.setSpacing(4)
+        mode_row.addWidget(mode_row_cap)
+        mode_row.addStretch(1)
+        self.jog_mode = QButtonGroup(self)
+        self.jog_mode_btns = []
+        for i, (name, step, _) in enumerate(JOG_STEPS):
+            b = QPushButton(name)
+            b.setCheckable(True)
+            b.setChecked(i == 0)
+            b.setToolTip("Hold a jog button to move" if step == 0 else
+                         f"Each click moves the tip {name.replace(' · ', ' (R, H) or ')} (θ)")
+            self.jog_mode.addButton(b, i)
+            self.jog_mode_btns.append(b)
+            mode_row.addWidget(b)
+        jg.addLayout(mode_row, 0, 0, 1, 3)
+        # what the buttons move: the tip in (r, θ, h), or one joint at a time
+        frame_row = QHBoxLayout()
+        frame_row.setSpacing(4)
+        frame_row.addWidget(caption("MOVE"))
+        frame_row.addStretch(1)
+        self.jog_frame = QButtonGroup(self)
+        self.jog_frame_btns = []
+        for i, name in enumerate(("TIP  R θ H", "JOINTS  J1 J2 J3")):
+            b = QPushButton(name)
+            b.setCheckable(True)
+            b.setChecked(i == 0)
+            self.jog_frame.addButton(b, i)
+            self.jog_frame_btns.append(b)
+            frame_row.addWidget(b)
+        self.jog_frame.buttonClicked.connect(lambda _: self._relabel_jog())
+        jg.addLayout(frame_row, 1, 0, 1, 3)
+        # TIP: cylindrical jog, matching how the arm moves: R = reach out/in, θ = turn the base,
+        # H = up/down; (r, θ, h) -> Cartesian JOG packets in kinematics.cylindrical_delta.
+        # JOINTS: one joint at a time, sent as absolute JOINT targets.
         self.jog_btns = []
-        for col, (ax, vec) in enumerate((("X", (1, 0, 0)), ("Y", (0, 1, 0)), ("Z", (0, 0, 1)))):
-            for row_i, sign in ((1, -1), (2, +1)):
-                b = QPushButton(f"{ax}{'+' if sign > 0 else '−'}")
+        for col in range(3):
+            for row_i, sign in ((2, +1), (3, -1)):
+                b = QPushButton()
                 b.setAutoRepeat(False)
-                d = tuple(sign * v for v in vec)
-                b.pressed.connect(lambda d=d: self._jog_start(d))
-                b.released.connect(self._jog_stop)
+                b.setMinimumHeight(40)
+                b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+                b.setStyleSheet("font-size: 12pt; font-weight: bold;")
+                d = tuple(sign if i == col else 0 for i in range(3))
+                b.pressed.connect(lambda d=d: self._jog_press(d))
+                b.released.connect(self._jog_release)
                 jg.addWidget(b, row_i, col)
                 self.jog_btns.append(b)
+        self._relabel_jog()
+        # live tip position, next to the buttons that move it
+        self.tip_lbl = QLabel("TIP  r —   θ —   h —\nx —   y —\nJ1 —   J2 —   J3 —")
+        self.tip_lbl.setStyleSheet("font-family: monospace; font-size: 12pt; font-weight: bold;")
+        self.tip_lbl.setAlignment(Qt.AlignCenter)
+        jg.addWidget(self.tip_lbl, 4, 0, 1, 3)
         outer.addWidget(jog_box)
         self._jog_timer = QTimer(self, interval=C.JOG_PERIOD_MS, timeout=self._jog_tick)
 
@@ -114,7 +169,7 @@ class ControlPanel(QGroupBox):
         self.grip_slider.setRange(int(C.GRIP_LIMITS[0]), int(C.GRIP_LIMITS[1]))
         self.grip_slider.setValue(int(C.GRIP_OPEN))
         self.grip_val = QLabel(f"{C.GRIP_OPEN:.0f}°")
-        self.grip_val.setMinimumWidth(36)
+        self.grip_val.setMinimumWidth(44)
         self.grip_set = QPushButton("SET")
         gr.addWidget(self.open_btn, 1, 0)
         gr.addWidget(self.close_btn, 1, 1)
@@ -152,7 +207,7 @@ class ControlPanel(QGroupBox):
         outer.addStretch(1)
 
         self._motion_widgets = [self.tx, self.ty, self.tz, self.copy_btn, self.lin_btn, self.ptp_btn,
-                                *self.jog_btns, self.open_btn, self.close_btn, self.grip_slider,
+                                *self.jog_btns, *self.jog_mode_btns, *self.jog_frame_btns, self.open_btn, self.close_btn, self.grip_slider,
                                 self.grip_set, self.speed, self.speed_set, self.home_btn]
         self._check_target()
         self.set_interlock(False, "UNKNOWN")
@@ -230,19 +285,96 @@ class ControlPanel(QGroupBox):
         if self._confirm("Confirm motion", "Move the arm to the HOME pose?\n\nWorkspace clear?"):
             self._send_logged("HOME", self.link.home)
 
-    # ------------------------------------------------------------ jog (dead-man)
+    JOG_LABELS = ((("R", "out", "in"), ("θ", "left", "right"), ("H", "up", "down")),
+                  (("J1", "left", "right"), ("J2", "fwd", "back"), ("J3", "down", "up")))
+
+    def _joint_frame(self) -> bool:
+        return self.jog_frame.checkedId() == 1
+
+    def _relabel_jog(self):
+        if hasattr(self, "_jog_timer"):
+            self._jog_stop()
+        labels = self.JOG_LABELS[1 if self._joint_frame() else 0]
+        for i, b in enumerate(self.jog_btns):
+            name, plus, minus = labels[i // 2]
+            b.setText(f"{name} {'+' if i % 2 == 0 else '−'}  {plus if i % 2 == 0 else minus}")
+
+    def update_telemetry(self, t):
+        x, y, z = t.pos
+        r, th, h = K.to_cylindrical(x, y, z)
+        j1, j2, j3 = t.q
+        self.tip_lbl.setText(f"TIP  r {r:6.1f}   θ {th:+6.1f}°   h {h:6.1f}\n"
+                             f"x {x:6.1f}   y {y:6.1f}  mm\n"
+                             f"J1 {j1:+6.1f}°  J2 {j2:+6.1f}°  J3 {j3:+6.1f}°")
+
+    # ------------------------------------------------------------ jog
+    def _jog_steps(self):
+        _, mm, deg = JOG_STEPS[max(self.jog_mode.checkedId(), 0)]
+        return mm, deg
+
+    def _jog_send(self, d, mm, deg, keep_r=None):
+        """d = (r, θ, h) unit direction; mm for R/H and deg for θ."""
+        if self.link.last is None:
+            return
+        delta = K.cylindrical_delta(self.link.last.pos, d[0] * mm, d[1] * deg, d[2] * mm,
+                                    keep_r=keep_r)
+        if delta is None:                       # on the base axis: R/θ undefined
+            if d[2] == 0:
+                return
+            delta = (0.0, 0.0, d[2] * mm)
+        self.link.jog(*delta)
+
+    def _joint_target(self, d, deg):
+        """Current joints + deg on the jogged joint, clamped to the limits. deg None = go to
+        the limit (hold mode: the arm runs at its joint speed until STOP on release)."""
+        q = list(self.link.last.q)
+        k = next(i for i, v in enumerate(d) if v)
+        lo, hi = C.JOINT_LIMITS[k]
+        q[k] = (hi if d[k] > 0 else lo) if deg is None else q[k] + d[k] * deg
+        q[k] = min(max(q[k], lo), hi)
+        return q
+
+    def _jog_press(self, d):
+        if not (self._online and self._state in MOTION_STATES) or self.link.last is None:
+            return
+        mm, deg = self._jog_steps()
+        if self._joint_frame():
+            if mm == 0:
+                self.link.joint(*self._joint_target(d, None))
+                self._jog_dir = d
+                self._jog_r = None
+                self._jog_timer.start()        # marks the jog active: release sends STOP
+            else:
+                self.link.joint(*self._joint_target(d, deg))
+        elif mm == 0:
+            self._jog_start(d)
+        else:
+            self._jog_send(d, mm, deg)
+
+    def _jog_release(self):
+        if self._jog_steps()[0] == 0:
+            self._jog_stop()
+
+    # dead-man hold-to-run
     def _jog_start(self, d):
         if not (self._online and self._state in MOTION_STATES):
             return
         self._jog_dir = d
+        # held θ: keep the radius the jog started at
+        self._jog_r = (K.to_cylindrical(*self.link.last.pos)[0]
+                       if self.link.last and d[1] else None)
         self._jog_tick()
         self._jog_timer.start()
 
     def _jog_tick(self):
+        if self._joint_frame():
+            return                             # one JOINT target was sent on press
         v = self.link.last.speed if self.link.last else C.DEFAULT_SPEED
         step = min(v * C.JOG_LOOKAHEAD_S, C.JOG_MAX_STEP_MM)
-        dx, dy, dz = (step * k for k in self._jog_dir)
-        self.link.jog(dx, dy, dz)
+        # θ at the same tip speed along the arc: step mm of arc = step / r rad
+        r = K.to_cylindrical(*self.link.last.pos)[0] if self.link.last else 100.0
+        deg = math.degrees(step / max(r, 20.0))
+        self._jog_send(self._jog_dir, step, deg, keep_r=self._jog_r)
 
     def _jog_stop(self, send: bool = True):
         was = self._jog_timer.isActive()

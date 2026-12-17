@@ -13,10 +13,11 @@ AGENT_PORT = 8888               # micro-ROS agent UDP port (informational)
 LINK_D1 = 40.0
 LINK_A2 = 75.0
 LINK_A3 = 71.0
-JOINT_LIMITS = ((-90.0, 90.0), (-90.0, 90.0), (-90.0, 90.0))
-GRIP_LIMITS = (0.0, 180.0)
-GRIP_OPEN = 90.0
-GRIP_CLOSED = 30.0
+JOINT_LIMITS = ((-90.0, 90.0), (0.0, 120.0), (0.0, 150.0))   # J2 = J3 = 0: straight up
+SERVO_MAP = ((90.0, -1), (0.0, 1), (180.0, -1))   # servo = offset + dir * joint (firmware Config.hpp)
+GRIP_LIMITS = (60.0, 180.0)      # firmware GRIP_MIN/MAX: below 60 the closed jaws stall the servo
+GRIP_OPEN = 140.0                # firmware Config.hpp
+GRIP_CLOSED = 60.0               # was 30: burned a servo
 
 # --- motion ------------------------------------------------------------------
 SPEED_LIMITS = (2.0, 120.0)     # mm/s

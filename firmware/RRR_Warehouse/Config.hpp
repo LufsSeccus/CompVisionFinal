@@ -20,21 +20,46 @@ constexpr double LINK_A2 = 75.0;   // shoulder -> elbow
 constexpr double LINK_A3 = 71.0;   // elbow -> end effector
 
 // ---------------------------------------------------------------- joints ---
-// Kinematic joint limits (deg).  theta2/theta3 are measured from vertical.
-constexpr double J1_MIN = -90.0, J1_MAX = 90.0;
-constexpr double J2_MIN = -90.0, J2_MAX = 90.0;
-constexpr double J3_MIN = -90.0, J3_MAX = 90.0;
+// Joint angles (deg).  theta2/theta3 are measured from vertical: J2 = J3 = 0 is the arm
+// pointing straight up; +J2 leans the upper arm forward, +J3 folds the forearm forward/down.
+//
+// Servo mapping:  servo_deg = offset + dir * joint_deg
+// Servo horns are mounted so that straight up = servo 0 deg (J2) / 180 deg (J3, mirrored). The whole 0..180 servo
+// travel then goes to the useful side (lean forward, fold down) instead of half of it being
+// spent on leaning backwards: with 0 = servo 90 the elbow could bend only 90 deg, so the tip
+// could not get closer than ~100 mm to the shoulder and most of the table was unreachable.
+// If a servo turns the wrong way at +joint, mount it so that straight up = servo 180 and use
+// offset 180, dir -1 (the limits below stay the same).
+constexpr double J1_OFFSET = 90.0; constexpr int J1_DIR = -1;
+constexpr double J2_OFFSET =  0.0; constexpr int J2_DIR = +1;
+constexpr double J3_OFFSET = 180.0; constexpr int J3_DIR = -1;   // elbow servo turns the other way
 
-// Servo mapping:  servo_deg = offset + dir * joint_deg   (calibrated values)
-constexpr double J1_OFFSET = 100.0; constexpr int J1_DIR = -1;
-constexpr double J2_OFFSET =  85.0; constexpr int J2_DIR = +1;
-constexpr double J3_OFFSET = 105.0; constexpr int J3_DIR = -1;
+// Joint limits (deg): inside the servo travel, and short of the links hitting each other
+// (J3 150: forearm folded back to 30 deg from the upper arm) or the table (J2 120).
+constexpr double J1_MIN = -90.0, J1_MAX =  90.0;
+constexpr double J2_MIN =   0.0, J2_MAX = 120.0;
+constexpr double J3_MIN =   0.0, J3_MAX = 150.0;
 
-// Gripper servo (deg, direct)
-constexpr double GRIP_MIN    = 0.0;
+constexpr bool inServoRange(double off, int dir, double lo, double hi) {
+    return off + dir * lo >= 0.0 && off + dir * lo <= 180.0 &&
+           off + dir * hi >= 0.0 && off + dir * hi <= 180.0;
+}
+static_assert(inServoRange(J1_OFFSET, J1_DIR, J1_MIN, J1_MAX), "J1 limits outside servo travel");
+static_assert(inServoRange(J2_OFFSET, J2_DIR, J2_MIN, J2_MAX), "J2 limits outside servo travel");
+static_assert(inServoRange(J3_OFFSET, J3_DIR, J3_MIN, J3_MAX), "J3 limits outside servo travel");
+
+// Gripper servo (deg, direct; smaller = more closed).
+// A hobby servo that is told to go further than the jaws can (jaws touching, or squeezing a
+// block) stalls at full current and burns out - CLOSED at 30 deg did exactly that. So:
+//   GRIP_MIN    = jaws just touching with nothing between them: no command ever goes below.
+//   GRIP_CLOSED = a few degrees past touching a 20 mm block: enough grip, small stall.
+// Measure both with the HMI slider (SET) and update them together with rrr_arm_hmi/config.py.
+constexpr double GRIP_MIN    = 60.0;   // provisional, conservative until measured
 constexpr double GRIP_MAX    = 180.0;
-constexpr double GRIP_OPEN   = 90.0;
-constexpr double GRIP_CLOSED = 30.0;
+constexpr double GRIP_OPEN   = 140.0;  // was 90: too narrow for the 20 mm blocks
+constexpr double GRIP_CLOSED = 60.0;   // was 30: burned a servo
+static_assert(GRIP_MIN <= GRIP_CLOSED && GRIP_CLOSED < GRIP_OPEN && GRIP_OPEN <= GRIP_MAX,
+              "gripper angles out of order");
 
 // Home pose (joint space)
 constexpr double HOME_J1 = 0.0, HOME_J2 = 30.0, HOME_J3 = 60.0;

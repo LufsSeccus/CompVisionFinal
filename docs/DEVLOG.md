@@ -5,6 +5,63 @@ Background notes for the report are at the end.
 
 ---
 
+## 2026-12-17: arm flashed, camera mounted, calibration tool
+
+- **ESP32 flashed.** The toolchain was already in place (arduino-cli, esp32 core 3.3.12,
+  micro_ros_arduino v2.0.8-jazzy; firmware compiles to 76 % of flash). First flash used the
+  unedited `Secrets.hpp` (placeholder SSID, agent at 192.168.1.100), so the board never joined
+  the Wi-Fi: serial showed `[NET] not connected yet`. Fixed by setting the lab SSID (2.4 GHz)
+  and the PC's address. USB-serial chip is a CH340 (`1a86:7523`, `/dev/ttyUSB0`); the quick
+  connect/disconnect bursts in `journalctl -k` were the plug being seated, not a power fault.
+- **Camera mounted.** One USB drop right after mounting (cable pulled); `camera_node` reopened
+  it by itself. First view covers ~70 cm of table while the arm reaches ~15 cm, so a 20 mm
+  block is ~15 px wide in the 480-px image: too small for a 28×28 crop. The camera has to come
+  lower so the work area fills the frame.
+- **Calibration method.** Overhead camera + flat work plane → a homography (8 unknowns, ≥ 4
+  point pairs) maps pixels to arm coordinates. Pairs come from the arm itself: the tip touches
+  a dot on a block, `/rrr_arm/tcp_pose` gives (x, y, z), and the dot is clicked in the image.
+  Taken on the block tops (label plane), not the table: with the camera ~50 cm up, a 20 mm
+  height difference scales positions by 50/48 about the image centre, several mm at the edges.
+  Quality is judged by the leave-one-out RMS (each pair predicted by a fit that did not see it),
+  since the plain fit error shrinks just by fitting.
+- **Joint zero moved, workspace fixed.** With joint 0 = servo 90 and limits ±90°, the elbow
+  could bend only 90°, so the tip could not come closer than ~103 mm to the shoulder: at block
+  height (z 20 mm) only a ring r 102–143 mm was reachable. Now J2/J3 = 0 (arm straight up) is
+  servo 0°, so the full servo travel goes to leaning forward / folding down. Limits J2 0–120°,
+  J3 0–150° (links and table): reach at z 20 mm is now r 33–144 mm. A `static_assert` checks
+  the limits stay inside the servo travel. Also fixed an IK wrap-around (shoulder angle came
+  out as −176° instead of +184° for tips below and behind the shoulder) that the old limits
+  never reached. Host tests: 8900/8900 poses round-trip.
+  Direction check with `JOINT 0 30 0` / `JOINT 0 30 40`: J1 and J2 right, the elbow servo
+  turned the other way, so J3 is mirrored: straight up = servo 180°, servo = 180 − J3.
+- **HMI.** The window needs ~1380 px of height but the laptop screen is 1080 px, so Qt squeezed
+  the manual-control widgets on top of each other. The right column now scrolls instead, the
+  manual controls are at its top, jog has step sizes (10 / 1 / 0.5 mm per click) and a large
+  live tip read-out for putting the tip on a calibration dot.
+- **Cylindrical jog.** The arm is a turntable with a 2-link arm on it, so jogging in x/y moved
+  two joints at once and was hard to aim. Jog is now R (reach out/in), θ (turn the base) and
+  H (up/down), turned into x/y/z JOG packets in the HMI (`kinematics.cylindrical_delta`), so
+  the firmware is unchanged. Held θ steers back to the starting radius (the arm follows
+  straight chords, which crept outwards 0.6 mm per 30° before, 0.1 mm after).
+- **Joint jog.** A MOVE switch picks TIP (R θ H) or JOINTS (J1 J2 J3). Joint steps send an
+  absolute `JOINT` target (current angle ± step, clamped to the limits); hold sends the
+  joint's limit as target and STOP on release, so it runs at the firmware's joint speed.
+- **Gripper burned a servo.** CLOSE was 30°, past the point where the jaws touch, so the servo
+  stalled at full current and burned out (hobby servos have no current limit; a stalled one
+  overheats in seconds to minutes). Now `GRIP_MIN` = 60° (provisional) is a hard floor in
+  the firmware and the HMI slider, CLOSE = 60°, and a `static_assert` keeps
+  MIN ≤ CLOSED < OPEN ≤ MAX. To measure: MIN = jaws just touching when empty, CLOSED = a few
+  degrees past touching a 20 mm block.
+- **Calibration attempt 2.** Camera now overhead, tip on the block tops (z 20.2 mm), but all 5
+  points at r 72–89 mm (only spread sideways): homography leave-one-out 84 mm, as its two
+  perspective terms were free to explain the noise. Added an affine model (no perspective,
+  right for a straight-down camera) and pick the model by leave-one-out: 22 mm on the same
+  points. Still ~10 mm per point, so the pairs themselves disagree (clicks, or the arm not
+  being where it reports).
+- New: `rrr_vision/table_map.py` (fit, errors, save/load, rescaling for other frame sizes),
+  `calibrate_node` (live window, R/click pairs, overlay of errors, reach and base axes, test
+  move), `test/test_table_map.py` (4 tests).
+
 ## 2026-12-16: camera connected to ROS and the HMI
 
 **Camera:** generic USB "1080P Web Camera" (`2bdf:0280`, UVC). Works in MJPG at 1280x720

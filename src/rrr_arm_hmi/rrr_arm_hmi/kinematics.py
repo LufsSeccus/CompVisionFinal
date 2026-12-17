@@ -49,6 +49,8 @@ def _planar(t1, r, z, d1, a2, a3):
     cos_phi3 = max(-1.0, min(1.0, (a2 * a2 + a3 * a3 - d_sq) / (2 * a2 * a3)))
     t3 = math.pi - math.acos(cos_phi3)
     alpha = math.atan2(r, zp)
+    if alpha < -math.pi / 2:        # below and behind the shoulder: +184 deg, not -176
+        alpha += 2 * math.pi
     beta = 0.0 if d < 1e-6 else math.acos(max(-1.0, min(1.0, (a2 * a2 + d_sq - a3 * a3) / (2 * a2 * d))))
     q = Joints(math.degrees(t1), math.degrees(alpha - beta), math.degrees(t3))
     return (q, "ok") if _within(q) else (None, "joint limit")
@@ -65,3 +67,28 @@ def inverse(x, y, z, d1=C.LINK_D1, a2=C.LINK_A2, a3=C.LINK_A3):
         if q2 is not None:
             return q2, "ok"
     return q, why
+
+
+def to_cylindrical(x, y, z):
+    """(r, theta_deg, h): distance from the base axis, base angle (0 = +x, + towards +y), height."""
+    return math.hypot(x, y), math.degrees(math.atan2(y, x)), z
+
+
+def cylindrical_delta(pos, dr=0.0, dtheta_deg=0.0, dh=0.0, max_step=C.JOG_MAX_STEP_MM,
+                      keep_r=None):
+    """Cartesian jog (dx, dy, dz) that moves the tip at pos by dr (mm, outwards), dtheta (deg,
+    about the base axis) and dh (mm, up). Rotation steps are scaled down so no axis exceeds
+    max_step (the firmware refuses bigger jogs). keep_r: radius to steer back to (held θ jog:
+    the arm follows chords, which would otherwise creep outwards). Returns None on the base axis (r ~ 0), where
+    the direction of r and theta is undefined."""
+    x, y, z = pos
+    r, th, _ = to_cylindrical(x, y, z)
+    if r < 5.0:
+        return None
+    t1 = math.radians(th + dtheta_deg)
+    r1 = (keep_r if keep_r is not None else r) + dr
+    d = (r1 * math.cos(t1) - x, r1 * math.sin(t1) - y, dh)
+    worst = max(abs(v) for v in d)
+    if worst > max_step:
+        d = tuple(v * max_step / worst for v in d)
+    return d

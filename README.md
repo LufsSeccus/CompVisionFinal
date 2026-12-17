@@ -28,7 +28,7 @@ a learning problem.
 | Tablet capture of handwriting | `tools/handwriting/` | done |
 | Dataset: MNIST/EMNIST subset, tablet drawings, camera photos | outside git | to do |
 | CNN design, training, evaluation | `training/` | v1 and v1-rot trained (see `docs/DEVLOG.md`) |
-| Vision node: camera, label detection, CNN inference | `src/rrr_vision/` | camera node done; detection to do |
+| Vision node: camera, label detection, CNN inference | `src/rrr_vision/` | camera node and calibration done; detection to do |
 | Sorting logic: class → bin, pick and place | in `src/rrr_vision/` (planned) | to do |
 
 ## Repository layout
@@ -320,6 +320,37 @@ echo 'ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="2bdf", ATTR{idProduct}==
 ```
 
 It also draws 500 mA (USB 2 maximum); if it hangs again, use a powered USB hub.
+
+### Calibration (pixel → arm position)
+
+The camera looks down at a flat table, so a pixel and a position on one plane are linked by a
+3×3 homography. `calibrate_node` fits it from pairs of (pixel, arm tip position) taken **on top
+of the 20 mm blocks**, i.e. at label height: the block tops are closer to the camera than the
+table, so a table-level calibration would be off by several mm (parallax).
+
+Fix the camera's mount, height and focus first: moving it afterwards invalidates the result.
+With the arm connected (micro-ROS agent running) and the camera publishing:
+
+```bash
+ros2 run rrr_vision calibrate_node        # -p output:=... (default ~/.ros/rrr_vision/calibration.yaml)
+```
+
+1. Put 6–9 blocks with a small dot sticker on top, spread over the arm's reach (edges too).
+2. For each: jog the tip onto the dot centre in the HMI and press **R** (records
+   `/rrr_arm/tcp_pose`), jog away, then click the dot centre in the window (shown 2× for precise
+   clicks). Either order works. **U** undoes.
+   Move the arm **only with the HMI**: the servos have no position feedback, so `/tcp_pose` is
+   the commanded position and pushing the arm by hand does not change it.
+3. Two models are fitted and the one that predicts left-out points better is kept: **affine**
+   (camera straight down, 6 parameters, from 3 pairs) or **homography** (tilted camera, 8
+   parameters, from 4). Spread the blocks in distance from the base as well as sideways.
+   The fit is shown: error per point (mm) next to each dot, RMS, and from 5 pairs the
+   leave-one-out RMS (each point predicted by a fit without it). Aim for < 3 mm. Errors growing
+   towards the image edges mean lens distortion: then do a checkerboard calibration first.
+4. **S** saves. **G**, click a spot, **Enter** sends the arm to hover 15 mm above it: a check on
+   new spots.
+
+`rrr_vision.table_map.TableMap.load()` gives `to_mm(pixels, image_size)` and `to_px(mm)`.
 
 ## Training the CNN
 

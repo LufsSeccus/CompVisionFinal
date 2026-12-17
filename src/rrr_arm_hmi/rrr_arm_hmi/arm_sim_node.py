@@ -29,7 +29,7 @@ HOME = K.Joints(0.0, 30.0, 60.0)
 JOINT_SPEED = 60.0
 GRIP_SPEED = 120.0
 WATCHDOG_S = 1.5
-OFFSETS = ((100.0, -1), (85.0, 1), (105.0, -1))
+OFFSETS = C.SERVO_MAP
 
 
 def smoothstep(u):
