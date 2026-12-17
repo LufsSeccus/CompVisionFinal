@@ -1,4 +1,5 @@
-"""Builds the CNN v1 dataset: MNIST digits 1-4, EMNIST ByClass A-C and the tablet drawings.
+"""Builds the dataset: MNIST digits 1-4, EMNIST ByClass A-C, the tablet drawings and (CNN v2)
+the camera photos of real labels (<tablet>/camera/{raw,mnist}/<class>/, from capture_node).
 
 Every image goes through the same to_mnist() as the tablet drawings, so all sources are
 framed the same way (ink cropped, fitted in 20x20, centre of mass in the middle of 28x28).
@@ -75,7 +76,24 @@ def to_tensors(xs, ys):
     return x, torch.tensor(ys)
 
 
-def build(datasets_dir, tablet_dir, holdout, per_class, per_class_val, val_share, seed, stress_file):
+def split(items, share, seed):
+    """Per class: shuffle, first `share` to validation."""
+    by = defaultdict(list)
+    for s in items:
+        by[s[1]].append(s)
+    train, val = [], []
+    shuffle = random.Random(seed).shuffle
+    for c in sorted(by):
+        group = by[c]
+        shuffle(group)
+        n_val = round(len(group) * share)
+        val += group[:n_val]
+        train += group[n_val:]
+    return train, val
+
+
+def build(datasets_dir, tablet_dir, holdout, per_class, per_class_val, val_share, seed, stress_file,
+          camera_dir=None, camera_val_share=0.3, camera_junk=None):
     rng = np.random.default_rng(seed)
     pub_train = public(datasets_dir, per_class, True, rng)
     pub_val = public(datasets_dir, per_class_val, False, rng)
@@ -87,18 +105,19 @@ def build(datasets_dir, tablet_dir, holdout, per_class, per_class_val, val_share
     stress = [s for i, s in enumerate(samples) if category[i] in ("lowercase", "decorated")]
     plain = [s for i, s in enumerate(samples) if category[i] is None]     # junk is dropped
     held = [s for s in plain if s[2] == holdout]
-    rest = defaultdict(list)
-    for s in plain:
-        if s[2] != holdout:
-            rest[s[1]].append(s)
-    tab_train, tab_val = [], []
-    shuffle = random.Random(seed).shuffle
-    for c in sorted(rest):                          # split each class 80/20
-        group = rest[c]
-        shuffle(group)
-        n_val = round(len(group) * val_share)
-        tab_val += group[:n_val]
-        tab_train += group[n_val:]
+    tab_train, tab_val = split([s for s in plain if s[2] != holdout], val_share, seed)
+
+    # camera photos: "none" (not a label) is not a class yet, so only the 7 classes are read.
+    # One writer so far, so the split is per class at random; capture_node never saves the
+    # same label twice without moving it, so no near-identical photos straddle the split.
+    cam = tablet(camera_dir) if camera_dir and (Path(camera_dir).expanduser() / "mnist").exists() else []
+    junk = set()
+    if camera_junk and Path(camera_junk).exists():
+        junk = {l.strip() for l in Path(camera_junk).read_text().splitlines()
+                if l.strip() and not l.startswith("#")}
+    cam_junk = [s for s in cam if f"{CLASSES[s[1]]}/{s[3]}" in junk]
+    cam = [s for s in cam if f"{CLASSES[s[1]]}/{s[3]}" not in junk]
+    cam_train, cam_val = split(cam, camera_val_share, seed) if cam else ([], [])
 
     def pack(items):
         return to_tensors([s[0] for s in items], [s[1] for s in items]) if items else None
@@ -108,6 +127,10 @@ def build(datasets_dir, tablet_dir, holdout, per_class, per_class_val, val_share
         "public_val": to_tensors(*pub_val),
         "tablet_train": pack(tab_train),
         "tablet_val": pack(tab_val),
+        "camera_train": pack(cam_train),
+        "camera_val": pack(cam_val),
+        "camera_writers": sorted({s[2] for s in cam}),
+        "camera_junk": len(cam_junk),
         "holdout": pack(held),
         "stress": pack(stress),
         "holdout_files": [s[3] for s in held],

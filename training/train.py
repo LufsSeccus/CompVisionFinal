@@ -1,7 +1,10 @@
-"""Train CNN v1 and write weights, ONNX model, metrics and figures.
+"""Train the CNN and write weights, ONNX model, metrics and figures.
 
     source ~/venvs/cv/bin/activate
-    python training/train.py                     # defaults: see --help
+    python training/train.py                     # v1 defaults: see --help
+    # CNN v2: fine-tune v1-rot with the camera photos added
+    python training/train.py --init training/runs/v1-rot/best.pt --max-angle 180 \
+        --lr 3e-4 --epochs 10 --out training/runs/v2
 """
 import argparse
 import csv
@@ -63,6 +66,12 @@ def main():
     ap.add_argument("--per-class", type=int, default=3000, help="public training images per class")
     ap.add_argument("--per-class-val", type=int, default=500, help="public validation images per class")
     ap.add_argument("--tablet-repeat", type=int, default=10, help="how often each tablet image is used per epoch")
+    ap.add_argument("--camera", default="~/handwriting_data/camera", help="camera photos ('' = none)")
+    ap.add_argument("--camera-repeat", type=int, default=30, help="how often each photo is used per epoch")
+    ap.add_argument("--camera-val-share", type=float, default=0.3, help="photos kept for validation")
+    ap.add_argument("--camera-junk", default=str(Path(__file__).parent / "camera_junk.txt"),
+                    help="photos with a broken 28x28 input, kept out")
+    ap.add_argument("--init", default="", help="start from these weights (fine-tuning), e.g. runs/v1-rot/best.pt")
     ap.add_argument("--stress", default=str(Path(__file__).parent / "stress.txt"),
                     help="drawings kept out of training (lowercase/decorated = stress test, junk = unused)")
     ap.add_argument("--max-angle", type=float, default=25.0,
@@ -80,27 +89,42 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
     d = data.build(Path(args.datasets).expanduser(), args.tablet, args.holdout, args.per_class,
-                   args.per_class_val, 0.2, args.seed, args.stress)
-    xt = torch.cat([d["public_train"][0]] + [d["tablet_train"][0]] * args.tablet_repeat)
-    yt = torch.cat([d["public_train"][1]] + [d["tablet_train"][1]] * args.tablet_repeat)
-    val = {k: d[k] for k in ("public_val", "tablet_val", "holdout", "stress") if d[k] is not None}
+                   args.per_class_val, 0.2, args.seed, args.stress, args.camera or None,
+                   args.camera_val_share, args.camera_junk)
+    parts = [(d["public_train"], 1), (d["tablet_train"], args.tablet_repeat)]
+    if d["camera_train"] is not None:
+        parts.append((d["camera_train"], args.camera_repeat))
+    xt = torch.cat([p[0] for p, r in parts for _ in range(r)])
+    yt = torch.cat([p[1] for p, r in parts for _ in range(r)])
+    val = {k: d[k] for k in ("public_val", "tablet_val", "camera_val", "holdout", "stress")
+           if d[k] is not None}
     sizes = {"public_train": len(d["public_train"][1]), "tablet_train": len(d["tablet_train"][1]),
+             "camera_train": 0 if d["camera_train"] is None else len(d["camera_train"][1]),
              **{k: len(v[1]) for k, v in val.items()}}
-    print(f"data ready in {time.time() - t0:.0f} s: {sizes}, writers {d['writers']}", flush=True)
+    print(f"data ready in {time.time() - t0:.0f} s: {sizes}, writers {d['writers']}, "
+          f"camera writers {d['camera_writers']}, camera junk left out {d['camera_junk']}", flush=True)
     print(f"kept out of training: {d['excluded']}", flush=True)
     if d["skipped"]:
         print(f"skipped {len(d['skipped'])} tablet drawings deleted from raw/: {d['skipped']}", flush=True)
 
     model = CnnV1()
+    baseline = None
+    if args.init:
+        model.load_state_dict(torch.load(args.init))
+        baseline = {k: evaluate(model, v)["acc"] for k, v in val.items()}
+        print("before fine-tuning: " + "  ".join(f"{k} {v:.4f}" for k, v in baseline.items()), flush=True)
     n_params = sum(p.numel() for p in model.parameters())
     opt = torch.optim.Adam(model.parameters(), lr=args.lr)
     steps = args.epochs * ((len(yt) + args.batch - 1) // args.batch)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=steps)
     print(f"CNN v1: {n_params:,} parameters, {len(yt):,} training images per epoch", flush=True)
 
-    # model selection on validation only (the held-out writer is never looked at here)
-    val_x = torch.cat([val["public_val"][0], val["tablet_val"][0]])
-    val_y = torch.cat([val["public_val"][1], val["tablet_val"][1]])
+    # model selection on validation only (the held-out writer is never looked at here):
+    # the mean accuracy of the validation sets, so the few camera photos count as much as
+    # the thousands of MNIST images
+    sel = [k for k in ("public_val", "tablet_val", "camera_val") if k in val]
+    val_x = torch.cat([val[k][0] for k in sel])
+    val_y = torch.cat([val[k][1] for k in sel])
     history, best = [], (-1.0, None)
     for epoch in range(1, args.epochs + 1):
         model.train()
@@ -120,16 +144,17 @@ def main():
             correct += (logits.argmax(1) == y).sum().item()
         row = {"epoch": epoch, "train_loss": loss_sum / len(yt), "train_acc": correct / len(yt),
                **{f"{k}_{m}": v for k, s in (("val", (val_x, val_y)),) for m, v in evaluate(model, s).items()},
-               **{f"{k}_acc": evaluate(model, val[k])["acc"] for k in ("public_val", "tablet_val")},
+               **{f"{k}_acc": evaluate(model, val[k])["acc"] for k in sel},
                "seconds": time.time() - t}
+        row["val_score"] = float(np.mean([row[f"{k}_acc"] for k in sel]))
         history.append(row)
-        if row["val_acc"] > best[0]:
-            best = (row["val_acc"], epoch)
+        if row["val_score"] > best[0]:
+            best = (row["val_score"], epoch)
             torch.save(model.state_dict(), out / "best.pt")
         print(f"epoch {epoch:2d}  train loss {row['train_loss']:.3f} acc {row['train_acc']:.3f}  "
-              f"val loss {row['val_loss']:.3f} acc {row['val_acc']:.4f} "
-              f"(public {row['public_val_acc']:.4f}, tablet {row['tablet_val_acc']:.4f})  "
-              f"{row['seconds']:.0f} s", flush=True)
+              f"val loss {row['val_loss']:.3f}  "
+              + "  ".join(f"{k.split('_')[0]} {row[k + '_acc']:.4f}" for k in sel)
+              + f"  score {row['val_score']:.4f}  {row['seconds']:.0f} s", flush=True)
 
     with open(out / "history.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(history[0]))
@@ -147,9 +172,11 @@ def main():
         results[name] = {"n": len(y), "acc": (pred == y).float().mean().item(),
                          "confusion": confusion(y.numpy(), pred.numpy()).tolist()}
 
-    # reject threshold: lowest confidence whose accepted validation labels reach the target
-    pv = torch.cat([probs["public_val"][0], probs["tablet_val"][0]])
-    yv = torch.cat([probs["public_val"][1], probs["tablet_val"][1]])
+    # reject threshold: lowest confidence whose accepted validation labels reach the target -
+    # on the camera photos when there are any (that is what the robot sees), else on the rest
+    thr_on = ["camera_val"] if "camera_val" in probs else ["public_val", "tablet_val"]
+    pv = torch.cat([probs[k][0] for k in thr_on])
+    yv = torch.cat([probs[k][1] for k in thr_on])
     conf, ok = pv.max(1).values, pv.argmax(1) == yv
     grid = [round(t, 3) for t in np.arange(0.30, 1.0, 0.01)] + [0.995, 0.999]
 
@@ -164,7 +191,7 @@ def main():
     chosen = next((c["threshold"] for c in curve if c["accepted_acc"] >= args.target_acc), grid[-1])
     hp, hy = probs["holdout"]
     hc, hok = hp.max(1).values, hp.argmax(1) == hy
-    results["threshold"] = {"chosen": chosen, "target_acc": args.target_acc,
+    results["threshold"] = {"chosen": chosen, "target_acc": args.target_acc, "chosen_on": thr_on,
                             "validation": at(conf, ok, chosen), "holdout": at(hc, hok, chosen)}
 
     # ---- ONNX export, checked with OpenCV (what the ROS node could use) ----
@@ -180,7 +207,8 @@ def main():
         print(f"ONNX export failed: {e}")
 
     summary = {"classes": CLASSES, "parameters": n_params, "args": vars(args), "sizes": sizes, "skipped_tablet": d["skipped"], "excluded_tablet": d["excluded"],
-               "best_epoch": best[1], "train_minutes": round((time.time() - t0) / 60, 1),
+               "best_epoch": best[1], "before_fine_tuning": baseline,
+               "camera_writers": d["camera_writers"], "train_minutes": round((time.time() - t0) / 60, 1),
                "onnx_max_diff": onnx_ok, "results": results, "threshold_curve": curve}
     (out / "metrics.json").write_text(json.dumps(summary, indent=1))
 

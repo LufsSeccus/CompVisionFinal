@@ -1,0 +1,9 @@
+# Camera photos whose 28x28 input is broken (shadow blob, ruling kept as ink, fragments).
+# Kept out of training and evaluation; the raw photos stay, for when the preprocessing improves.
+# <label>/<file>, checked by eye on the contact sheet of all photos (2026-12-17).
+2/20261217_151513_515673_lufs.png
+3/20261217_145841_805067_lufs.png
+3/20261217_145930_920909_lufs.png
+3/20261217_151048_272786_lufs.png
+B/20261217_150117_422650_lufs.png
+C/20261217_151557_429522_lufs.png

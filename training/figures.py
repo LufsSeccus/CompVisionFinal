@@ -18,6 +18,7 @@ plt.rcParams.update({"font.size": 10, "text.color": TEXT, "axes.labelcolor": TEX
                      "axes.spines.top": False, "axes.spines.right": False,
                      "axes.titlesize": 11, "axes.titleweight": "bold", "axes.titlelocation": "left"})
 NAMES = {"public_val": "MNIST/EMNIST validation", "tablet_val": "Tablet validation",
+         "camera_val": "Camera photos validation",
          "holdout": "Held-out writer", "stress": "Stress test (lowercase, decorated)"}
 
 
@@ -144,7 +145,7 @@ def feature_maps(model, x, label, out, n_show=8):
 
 def mistakes(probs, val, holdout_files, out, max_n=40):
     rows = []
-    for k in ("tablet_val", "holdout", "stress"):
+    for k in ("camera_val", "tablet_val", "holdout", "stress"):
         if k not in probs:
             continue
         p, y = probs[k]
@@ -162,7 +163,7 @@ def mistakes(probs, val, holdout_files, out, max_n=40):
     for ax, (img, t, pr, c, src) in zip(axes.flat, rows):
         ax.imshow(img, cmap="gray")
         ax.set_title(f"true {t} → {pr}\n{c:.0%}", fontsize=8)
-    fig.suptitle("Wrong predictions on tablet data (validation, held-out writer, stress test)",
+    fig.suptitle("Wrong predictions (camera and tablet validation, held-out writer, stress test)",
                  x=0.01, ha="left", fontsize=11, fontweight="bold")
     fig.savefig(out / "mistakes.png", dpi=200)
     plt.close(fig)

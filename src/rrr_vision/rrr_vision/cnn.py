@@ -9,11 +9,25 @@ import cv2
 import numpy as np
 
 CLASSES = ["1", "2", "3", "4", "A", "B", "C"]
-DEFAULT_MODEL = Path.home() / "ros2_ws/src/CompVisionFinal/training/runs/v1-rot/model.onnx"
+DEFAULT_MODEL = Path.home() / "ros2_ws/src/CompVisionFinal/training/runs/v2/model.onnx"
+
+
+def rotations(img28: np.ndarray, n: int) -> np.ndarray:
+    """n copies of a 28x28 image turned by 360/n degrees each (about the centre, bilinear)."""
+    c = ((img28.shape[1] - 1) / 2.0, (img28.shape[0] - 1) / 2.0)
+    return np.stack([cv2.warpAffine(img28, cv2.getRotationMatrix2D(c, 360.0 * k / n, 1.0),
+                                    img28.shape[::-1], flags=cv2.INTER_LINEAR)
+                     for k in range(n)])
 
 
 class Cnn:
-    def __init__(self, onnx_path=DEFAULT_MODEL):
+    """rotations: average the probabilities over this many turned copies of each label
+    (test-time augmentation). Labels lie at any angle. Measured with v2 and this code:
+    held-back camera photos 76.7 % either way, but readings above 0.9 confidence 85 -> 89 %
+    correct; tablet validation 91.5 -> 94.7 %; held-out writer 94.2 -> 96.2 %."""
+
+    def __init__(self, onnx_path=DEFAULT_MODEL, rotations: int = 16):
+        self.n_rot = max(1, int(rotations))
         path = Path(onnx_path).expanduser()
         self.net = cv2.dnn.readNetFromONNX(str(path))
         meta = path.with_name("metrics.json")
@@ -21,7 +35,14 @@ class Cnn:
         self.path = path
 
     def probabilities(self, images) -> np.ndarray:
-        """(N, 28, 28) uint8 -> (N, classes)."""
+        """(N, 28, 28) uint8 -> (N, classes), averaged over the rotations."""
+        images = np.asarray(images)
+        if self.n_rot > 1:
+            stack = np.concatenate([rotations(im, self.n_rot) for im in images])
+            return self._raw(stack).reshape(len(images), self.n_rot, -1).mean(1)
+        return self._raw(images)
+
+    def _raw(self, images) -> np.ndarray:
         x = np.asarray(images, np.float32)[:, None] / 255.0
         self.net.setInput(x)
         logits = self.net.forward()

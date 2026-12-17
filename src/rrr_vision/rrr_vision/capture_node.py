@@ -60,6 +60,7 @@ class CaptureNode(Node):
         self.declare_parameter("data_dir", "~/handwriting_data")
         self.declare_parameter("writer", "anon")
         self.declare_parameter("model", str(DEFAULT_MODEL))
+        self.declare_parameter("rotations", 16)
         self.declare_parameter("side_px", 85.0)
         self.declare_parameter("input_topic", "/camera/image_full/compressed")
         self.declare_parameter("scale", 0.75)
@@ -68,7 +69,7 @@ class CaptureNode(Node):
         self.writer = check_name(gp("writer"))
         self.side_px = float(gp("side_px"))
         self.scale = float(gp("scale"))
-        self.cnn = Cnn(gp("model"))
+        self.cnn = Cnn(gp("model"), gp("rotations"))
         self.frame = None
         self.labels = []
         self.readings = []
@@ -123,6 +124,9 @@ class CaptureNode(Node):
 
     def save(self, cls: str):
         idx = self.selected()
+        if not self.labels:
+            self.say("no labels detected in view (too dark? label cut off by the image edge?)")
+            return
         if not idx:
             self.say("no label selected - point at one (or M for all)")
             return
@@ -205,7 +209,9 @@ class CaptureNode(Node):
             put("CNN reads: " + ("-" if rd is None else f"{rd[0]}  ({rd[1]:.0%})"), y + 150)
             y += 175
         else:
-            put("point at a label" if not self.all_mode else f"{len(sel)} labels selected", y + 20)
+            put("NO LABELS DETECTED" if not self.labels else
+                "point at a label" if not self.all_mode else f"{len(sel)} labels selected", y + 20,
+                0.55, (120, 220, 255) if not self.labels else (235, 235, 235))
             y += 50
         put("saved (all writers):", y + 10)
         for k, c in enumerate(CLASSES):

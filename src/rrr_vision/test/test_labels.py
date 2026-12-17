@@ -22,7 +22,7 @@ def test_to_mnist_matches_training():
 
 def _scene(angle=25.0, side=90):
     """Brown table, one ruled white label with a dark '7'-ish stroke, rotated."""
-    img = np.full((400, 600, 3), (30, 60, 110), np.uint8)               # wood, BGR
+    img = np.full((400, 600, 3), (25, 50, 85), np.uint8)                # wood, BGR (V 85)
     lab = np.full((side, side, 3), (150, 150, 150), np.uint8)           # grey-white paper
     for y in range(12, side, 18):
         cv2.line(lab, (0, y), (side, y), (160, 140, 130), 1)            # pale blue ruling
@@ -52,3 +52,28 @@ def test_empty_label_and_wrong_sizes():
     labels = find_labels(img, side_px=90)
     assert len(labels) == 1 and labels[0].glyph28 is None
     assert find_labels(img, side_px=200) == []     # far too small for a 200 px label
+
+
+def test_dim_light_and_grey_surface():
+    # room light halved (paper V ~75): still found; a plain grey patch as bright as dim paper
+    # relative to a bright table is not a label
+    dim = (_scene().astype(float) * 0.5).astype(np.uint8)
+    assert len(find_labels(dim, side_px=90)) == 1
+    img = _scene()
+    img[60:150, 60:150] = (95, 95, 95)             # grey, unsaturated, only ~1.1x the table
+    assert len(find_labels(img, side_px=90)) == 1
+
+
+def test_rotation_averaging_matches_plain_read_for_one():
+    from rrr_vision.cnn import Cnn, rotations
+    img = np.zeros((28, 28), np.uint8)
+    cv2.line(img, (8, 6), (20, 22), 255, 2)
+    r = rotations(img, 4)
+    assert r.shape == (4, 28, 28) and np.array_equal(r[0], img)
+    import pytest
+    model = REPO / "training" / "runs" / "v2" / "model.onnx"
+    if not model.exists():
+        pytest.skip("no trained model")
+    one, many = Cnn(model, 1), Cnn(model, 16)
+    assert np.allclose(one.probabilities([img]).sum(), 1, atol=1e-5)
+    assert np.allclose(many.probabilities([img, img]).sum(1), 1, atol=1e-5)

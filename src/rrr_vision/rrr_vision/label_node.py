@@ -13,7 +13,8 @@ Publishes   /vision/labels            std_msgs/String, JSON list, one entry per 
                                       readings, shown by the HMI's camera panel
 
 Parameters
-  model           CNN (ONNX), default training/runs/v1-rot/model.onnx in the repo
+  model           CNN (ONNX), default training/runs/v2/model.onnx in the repo
+  rotations       read each label at this many angles and average (default 16, 1 = off)
   calibration     table map from calibrate_node (default ~/.ros/rrr_vision/calibration.yaml),
                   for x/y in mm
   side_px         expected label side in full-frame pixels (default 85: the 20 mm labels
@@ -63,6 +64,7 @@ class LabelNode(Node):
     def __init__(self):
         super().__init__("labels")
         self.declare_parameter("model", str(DEFAULT_MODEL))
+        self.declare_parameter("rotations", 16)
         self.declare_parameter("calibration", str(DEFAULT_PATH))
         self.declare_parameter("label_mm", 20.0)
         self.declare_parameter("side_px", 85.0)
@@ -71,7 +73,7 @@ class LabelNode(Node):
         self.declare_parameter("input_topic", "/camera/image_full/compressed")
         self.declare_parameter("publish_width", 480)
         gp = lambda n: self.get_parameter(n).value
-        self.cnn = Cnn(gp("model"))
+        self.cnn = Cnn(gp("model"), gp("rotations"))
         self.min_conf = float(gp("min_confidence"))
         self.publish_width = int(gp("publish_width"))
         self.label_mm = float(gp("label_mm"))

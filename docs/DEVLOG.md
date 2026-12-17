@@ -5,6 +5,38 @@ Background notes for the report are at the end.
 
 ---
 
+## 2026-12-17 (evening): CNN v2
+
+- **Data:** tablet drawings now include writer Bao (201); 108 camera photos from capture_node
+  (writer lufs), 6 of them with a broken 28×28 input (shadow blob, ruling kept as ink,
+  fragments) listed in `training/camera_junk.txt` and left out. An attempt to filter those in
+  the detector (drop wide blobs, erase long straight lines) also erased real strokes (a long
+  "1", thick pen), so it was reverted: fix the data, not the detector, for now.
+- **Training:** fine-tune v1-rot (`--init`), any angle, lr 3e-4, 10 epochs; camera photos
+  70/30 per class, each photo used 30× per epoch with augmentation. Best epoch by the *mean* of
+  the MNIST, tablet and camera validation accuracies (pooled, 30 photos would vanish among
+  3,500 MNIST images). Reject threshold chosen on the camera photos.
+- **Result (best epoch 7):**
+
+  | | v1-rot | v2 |
+  |---|---|---|
+  | camera photos (30) | 66.7 % | 76.7 % |
+  | tablet validation (94) | 87.2 % | 91.5 % |
+  | held-out writer (52) | 92.3 % | 94.2 % |
+  | MNIST/EMNIST (3,500) | 96.8 % | 96.7 % |
+
+  30 photos make the camera number coarse (3.3 % each; it moved 67–77 % between epochs). The
+  camera mistakes are confident (85 % correct above 0.9), so a threshold cannot sort them out.
+- **Why:** most camera mistakes are rotated glyphs (2 on its side → 1, A turned → 4/5). The
+  detector straightens a label to its paper square but which side ends up on top is arbitrary,
+  and the labels may lie at any angle (decided), so the CNN must read at any angle.
+- **Test-time rotation:** average the probabilities over 16 turned copies. Same accuracy on
+  the photos, but confident readings more often right (85 → 89 % above 0.9), tablet 91.5 →
+  94.7 %, held-out writer 94.2 → 96.2 %. Now on in `label_node` / `capture_node`
+  (`rotations`, default 16), and v2 is their default model.
+- **Next:** more photos is the lever — several writers, any angle, more light, ~50 per class
+  and ~50 "not a label" — then retrain (v3) and choose the threshold on a larger photo set.
+
 ## 2026-12-17 (afternoon): label detection on the camera image
 
 - **Labels in practice:** hand-cut white squares (~20 mm, some from ruled notebook paper) on the
@@ -30,6 +62,12 @@ Background notes for the report are at the end.
   changed and re-run without photographing again. Refuses to save a label that has not
   moved or turned since its last save: near-identical photos in both training and
   validation would make the validation score meaningless.
+- **Lighting broke detection** after ~60 photos: the room got darker and the paper went from
+  V 149 / S 9 to V 85 / S 70 (dim, bluish), outside the fixed limits (V > 90, S < 60), so
+  nothing was found. The limits now come from the table in each frame (its median: paper
+  S < 0.5 × table S, V > 1.15 × table V), plus a whole-region check that a label is > 1.35×
+  as bright as the table (labels 2.2–2.6× in daylight, 1.5× dim; a grey surface that
+  passed the pixel test was 1.2×). The capture tool now says "no labels detected".
 - The calibration's scale gave 66 px for a 20 mm label (real 72–91): the arm-offset error again,
   so the label size is a fixed parameter (85 px) until the calibration is redone.
 

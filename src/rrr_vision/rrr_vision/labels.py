@@ -3,8 +3,9 @@
 Labels are small white paper squares (hand-cut, ~20 mm, often from ruled notebook paper) on
 top of the blocks, written with a thin pen. The table is brown wood. Steps:
 
-1. Paper mask: low saturation and not dark (paper and its blue ruling have S < 60, the wood
-   S ~ 180). Holes (the ink) are filled per outer contour.
+1. Paper mask: much less saturated than the table and brighter than it, with both limits taken
+   from the frame's median (the table), so it follows the room light (paper_thresholds).
+   Holes (the ink) are filled per outer contour.
 2. Split touching labels: distance transform; points deeper than 0.3 x the expected side are
    seeds, one per label; watershed grows them back to the full paper.
 3. Keep regions whose minimum-area rectangle has the label's size, is roughly square (hand-cut:
@@ -67,7 +68,25 @@ def to_mnist(img: np.ndarray) -> np.ndarray:
     return out
 
 
-def paper_mask(bgr: np.ndarray, sat_max: int = 60, val_min: int = 90) -> np.ndarray:
+def paper_thresholds(bgr: np.ndarray) -> tuple[float, float]:
+    """(sat_max, val_min) for paper, from the table, which fills most of the frame.
+
+    Fixed limits failed when the room got darker: paper went from V 149 / S 9 to V 85 / S 70
+    (dim, bluish), below V 90 and above S 60. The wood stays far more saturated (S 190-210)
+    whatever the light, so paper = clearly less saturated than the table and brighter than
+    it (which leaves out black and grey things like the camera stand)."""
+    hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+    s_med = float(np.median(hsv[..., 1]))
+    v_med = float(np.median(hsv[..., 2]))
+    return min(100.0, max(40.0, 0.5 * s_med)), max(40.0, 1.15 * v_med)
+
+
+def paper_mask(bgr: np.ndarray, sat_max: float | None = None,
+               val_min: float | None = None) -> np.ndarray:
+    """Filled paper regions. Thresholds default to paper_thresholds(bgr)."""
+    auto_s, auto_v = paper_thresholds(bgr)
+    sat_max = auto_s if sat_max is None else sat_max
+    val_min = auto_v if val_min is None else val_min
     hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
     mask = ((hsv[..., 1] < sat_max) & (hsv[..., 2] > val_min)).astype(np.uint8) * 255
     mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
@@ -77,11 +96,13 @@ def paper_mask(bgr: np.ndarray, sat_max: int = 60, val_min: int = 90) -> np.ndar
     return filled
 
 
-def find_labels(bgr: np.ndarray, side_px: float, sat_max: int = 60, val_min: int = 90,
-                with_rejects: bool = False):
+def find_labels(bgr: np.ndarray, side_px: float, sat_max: float | None = None,
+                val_min: float | None = None, with_rejects: bool = False):
     """Labels in a BGR frame. side_px = expected label side in this frame's pixels.
     with_rejects: also return the regions that failed the shape test (for debugging)."""
     filled = paper_mask(bgr, sat_max, val_min)
+    hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+    v_table = float(np.median(hsv[..., 2]))
     dt = cv2.distanceTransform(filled, cv2.DIST_L2, 5)
     seeds = (dt > 0.3 * side_px).astype(np.uint8)
     n, lab = cv2.connectedComponents(seeds)
@@ -100,15 +121,20 @@ def find_labels(bgr: np.ndarray, side_px: float, sat_max: int = 60, val_min: int
         (cx, cy), (w, h), ang = cv2.minAreaRect(c)
         fill = cv2.contourArea(c) / max(w * h, 1.0)
         short, long_ = min(w, h), max(w, h)
+        # whole-region brightness: labels were 2.2-2.6x the table in daylight, 1.5x in dim
+        # light; a grey surface that passed the per-pixel test was 1.2x
+        bright = float(hsv[..., 2][reg > 0].mean()) / max(v_table, 1.0)
         ok = (0.6 * side_px < short and long_ < 1.5 * side_px
-              and long_ / max(short, 1.0) < 1.6 and fill > 0.75)
+              and long_ / max(short, 1.0) < 1.6 and fill > 0.75 and bright > 1.35)
         box = cv2.boxPoints(((cx, cy), (w, h), ang)).astype(np.float32)
         if not ok:
-            rejects.append({"center": (cx, cy), "size": (w, h), "fill": fill, "corners": box})
+            rejects.append({"center": (cx, cy), "size": (w, h), "fill": fill,
+                            "bright": bright, "corners": box})
             continue
         dst = np.float32([[0, WARP - 1], [0, 0], [WARP - 1, 0], [WARP - 1, WARP - 1]])
         warp = cv2.warpPerspective(bgr, cv2.getPerspectiveTransform(box, dst), (WARP, WARP))
-        lbl = Label((cx, cy), (w, h), ang, box, warp, info={"fill": round(fill, 2)})
+        lbl = Label((cx, cy), (w, h), ang, box, warp,
+                    info={"fill": round(fill, 2), "bright": round(bright, 2)})
         lbl.glyph28 = glyph28(warp, lbl.info)
         found.append(lbl)
     return (found, rejects) if with_rejects else found
