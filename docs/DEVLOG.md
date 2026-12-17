@@ -5,6 +5,34 @@ Background notes for the report are at the end.
 
 ---
 
+## 2026-12-17 (afternoon): label detection on the camera image
+
+- **Labels in practice:** hand-cut white squares (~20 mm, some from ruled notebook paper) on the
+  block tops, thin pen. In the 480-px preview a label is ~30 px and a stroke 1 px, too little,
+  so `camera_node` also publishes the full 1280×720 frame as JPEG
+  (`/camera/image_full/compressed`, ~160 KB, 5 fps): labels are 72–91 px there.
+- **Detector** (`rrr_vision/labels.py`), measured on the real frame: paper S ≈ 13, ruling
+  S ≈ 23, wood S ≈ 183, so `S < 60 and V > 90` separates paper from table. Touching labels
+  are split by watershed from distance-transform seeds (> 0.3 × label side deep). Shape test:
+  short side > 0.6 × side, long < 1.5 ×, aspect < 1.6, fill > 75 %. Each label is warped to
+  128 × 128; ink = darker than the local paper level by max(25, 40 % of the darkest): the pen
+  is ~80 grey levels darker than the paper, the ruling only 10–15, so the ruling disappears.
+  Ink blobs touching the border (paper edges, block corners) are dropped — before that, the
+  dark top edge of the A label was read as part of the letter (A → 4 at 0.97).
+- **Stroke width:** MNIST strokes are 2.24 px wide in 28×28, the tablet drawings 1.96. A thin
+  pen gives ~1 px, so the ink is dilated to ~2.1 px after scaling (measured 2.3).
+- **First live result** (`label_node`, 38 ms per frame): all 3 labels found, nothing false on
+  the clutter (plastic bag, paper pile, camera stand). CNN v1-rot: 2 → 2 at 0.998; A → 4 at
+  0.68; 1 → 1 at 0.36. Both wrong/unsure readings are below the 0.8 threshold, so they would be
+  re-read or rejected, not mis-sorted. Real photos for CNN v2 are the next step.
+- **Capture tool** (`capture_node`): the camera version of the tablet tool, for CNN v2 data.
+  Keeps the 128×128 colour label as well as the 28×28 input, so the preprocessing can be
+  changed and re-run without photographing again. Refuses to save a label that has not
+  moved or turned since its last save: near-identical photos in both training and
+  validation would make the validation score meaningless.
+- The calibration's scale gave 66 px for a 20 mm label (real 72–91): the arm-offset error again,
+  so the label size is a fixed parameter (85 px) until the calibration is redone.
+
 ## 2026-12-17: arm flashed, camera mounted, calibration tool
 
 - **ESP32 flashed.** The toolchain was already in place (arduino-cli, esp32 core 3.3.12,

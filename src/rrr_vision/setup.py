@@ -23,6 +23,8 @@ setup(
         "console_scripts": [
             "camera_node = rrr_vision.camera_node:main",
             "calibrate_node = rrr_vision.calibrate_node:main",
+            "label_node = rrr_vision.label_node:main",
+            "capture_node = rrr_vision.capture_node:main",
         ],
     },
 )

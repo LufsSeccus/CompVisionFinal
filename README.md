@@ -28,7 +28,7 @@ a learning problem.
 | Tablet capture of handwriting | `tools/handwriting/` | done |
 | Dataset: MNIST/EMNIST subset, tablet drawings, camera photos | outside git | to do |
 | CNN design, training, evaluation | `training/` | v1 and v1-rot trained (see `docs/DEVLOG.md`) |
-| Vision node: camera, label detection, CNN inference | `src/rrr_vision/` | camera node and calibration done; detection to do |
+| Vision node: camera, label detection, CNN inference | `src/rrr_vision/` | camera, calibration, label detection done; CNN v2 to do |
 | Sorting logic: class → bin, pick and place | in `src/rrr_vision/` (planned) | to do |
 
 ## Repository layout
@@ -351,6 +351,28 @@ ros2 run rrr_vision calibrate_node        # -p output:=... (default ~/.ros/rrr_v
    new spots.
 
 `rrr_vision.table_map.TableMap.load()` gives `to_mm(pixels, image_size)` and `to_px(mm)`.
+
+### Label reading
+
+`label_node` (started by `camera.launch.py`, `labels:=false` to skip) reads
+`/camera/image_full/compressed`, finds the paper labels (`rrr_vision/labels.py`), reads each
+with the CNN and publishes `/vision/labels` (JSON: label, confidence, top 3, pixel, x/y mm,
+angle) and `/vision/image_annotated`, which the HMI's camera panel shows. Green box = sure
+(≥ `min_confidence`, 0.8), yellow `?` = unsure. Parameters: `model`, `calibration`, `side_px`
+(expected label side in full-frame px, 85), `min_confidence`.
+
+### Photo capture for CNN v2
+
+```bash
+ros2 run rrr_vision capture_node --ros-args -p writer:=<name>
+```
+
+Live view with the detected labels and the CNN's reading. Point at a label, press its class
+(`1 2 3 4 A B C`, `X` = not a label), `M` = save every label in view with that class, `U` =
+undo, `Q` = quit. Saves the straightened colour label (128×128) and the 28×28 CNN input to
+`~/handwriting_data/camera/{raw,mnist}/<class>/<time>_<writer>.png`. A label is saved again
+only after it moved 15 px or turned 10°, so no duplicate photos end up on both sides of the
+train/validation split.
 
 ## Training the CNN
 

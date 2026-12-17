@@ -12,6 +12,11 @@ Parameters
            local messages through shared memory only up to about 0.5 MB; bigger raw frames
            go over UDP and most are lost (1280x720: 3.5 of 23 fps arrived, 640x360: 5 fps,
            480x270 = 0.39 MB: all 25 fps). The camera still captures at full size.
+  full_topic   full-size frames as JPEG (sensor_msgs/CompressedImage), default
+           /camera/image_full/compressed: ~0.2 MB, so they arrive, and labels are ~2.7x larger
+           than in the preview - the label detector and the photo capture tool read these
+  full_fps     rate of full_topic (default 5, 0 = off; JPEG encoding costs CPU)
+  jpeg_quality default 92
 
 The mode is set once, before the first frame, and never changed while streaming: the
 project's cheap webcam crashed (USB timeouts, unplug needed) when modes were switched or when
@@ -28,7 +33,7 @@ import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
-from sensor_msgs.msg import Image
+from sensor_msgs.msg import CompressedImage, Image
 
 
 def find_device(spec: str) -> str | None:
@@ -55,10 +60,17 @@ class CameraNode(Node):
         self.declare_parameter("topic", "/camera/image_raw")
         self.declare_parameter("frame_id", "camera")
         self.declare_parameter("publish_width", 480)
+        self.declare_parameter("full_topic", "/camera/image_full/compressed")
+        self.declare_parameter("full_fps", 5.0)
+        self.declare_parameter("jpeg_quality", 92)
         p = {n: self.get_parameter(n).value
-             for n in ("device", "width", "height", "fourcc", "topic", "frame_id", "publish_width")}
+             for n in ("device", "width", "height", "fourcc", "topic", "frame_id", "publish_width",
+                       "full_topic", "full_fps", "jpeg_quality")}
         self.p = p
         self.pub = self.create_publisher(Image, p["topic"], qos_profile_sensor_data)
+        self.full_pub = (self.create_publisher(CompressedImage, p["full_topic"], qos_profile_sensor_data)
+                         if p["full_fps"] > 0 else None)
+        self._full_next = 0.0
         self._stop = threading.Event()
         self._frames = 0
         self._thread = threading.Thread(target=self._run, daemon=True)
@@ -109,11 +121,23 @@ class CameraNode(Node):
             cap.release()
 
     def _publish(self, frame):
+        stamp = self.get_clock().now().to_msg()
+        now = time.monotonic()
+        if self.full_pub is not None and now >= self._full_next:
+            self._full_next = now + 1.0 / self.p["full_fps"]
+            ok, jpg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, int(self.p["jpeg_quality"])])
+            if ok:
+                c = CompressedImage()
+                c.header.stamp = stamp
+                c.header.frame_id = self.p["frame_id"]
+                c.format = "bgr8; jpeg compressed bgr8"
+                c.data = jpg.tobytes()
+                self.full_pub.publish(c)
         w = self.p["publish_width"]
         if 0 < w < frame.shape[1]:
             frame = cv2.resize(frame, (w, round(frame.shape[0] * w / frame.shape[1])), interpolation=cv2.INTER_AREA)
         msg = Image()
-        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.header.stamp = stamp
         msg.header.frame_id = self.p["frame_id"]
         msg.height, msg.width = frame.shape[:2]
         msg.encoding = "bgr8"
