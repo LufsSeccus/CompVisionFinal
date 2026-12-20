@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Phone camera</title>
+<style>
+ body{font:16px system-ui;margin:24px;background:#eee;color:#191919;display:flex;gap:28px;flex-wrap:wrap}
+ section{max-width:340px} #pic{width:min(800px,90vw);aspect-ratio:16/9;object-fit:contain;background:#222}
+ code{word-break:break-all}
+</style></head><body>
+<section><h1 style="font-size:20px">Phone camera</h1><img src="/qr.png" alt="QR code for the phone">
+<p>Scan with the phone (same Wi-Fi), or type:<br><code id="url"></code></p>
+<p>The phone warns about the certificate, because this PC made it itself: choose <b>Show Details</b>,
+then <b>visit this website</b>. Then press Start.</p></section>
+<section style="max-width:none"><p id="st">…</p><img id="pic" alt=""></section>
+<script>
+let shown = false;
+async function poll() {
+  const st = document.getElementById('st'), pic = document.getElementById('pic');
+  try {
+    const s = await (await fetch('/state')).json();
+    document.getElementById('url').textContent = s.url;
+    st.textContent = s.live ? `Receiving ${pic.naturalWidth || '?'}×${pic.naturalHeight || '?'}, ${s.fps.toFixed(0)} fps, ${s.kb} KB per picture` : 'Waiting for the phone';
+    if (s.live && !shown) pic.src = '/video?' + Date.now();
+    shown = s.live;
+  } catch (e) { st.textContent = 'Server stopped'; shown = false; }
+}
+poll(); setInterval(poll, 1000);
+</script></body></html>

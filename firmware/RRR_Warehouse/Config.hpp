@@ -15,9 +15,20 @@ constexpr const char* DEVICE_NAME      = "rrr-arm";      // Wi-Fi hostname
 constexpr const char* FIRMWARE_VERSION = "2.0.0";   // 2.x = micro-ROS
 
 // --------------------------------------------------------------- geometry ---
-constexpr double LINK_D1 = 40.0;   // base -> shoulder height
-constexpr double LINK_A2 = 75.0;   // shoulder -> elbow
-constexpr double LINK_A3 = 71.0;   // elbow -> end effector
+// base_link: on the base axis, z = 0 at the TABLE surface (the robot stands on a platform).
+// The TCP is the point midway between the gripper's jaw tips. The jaws are parallel to the
+// forearm (no wrist) and sit on top of it when the forearm is horizontal.
+// Lengths measured 2026-12-20. At HOME they put the tips 153.5 mm above the table, but the ruler
+// said ~130: open question, see docs/DEVLOG.md.
+// Keep in step with rrr_arm_hmi/config.py and rrr_vision/table_map.py (ARM_*).
+constexpr double PLATFORM_H = 40.0;   // table -> underside of the robot base
+constexpr double SHOULDER_H = 38.5;   // underside of the robot base -> shoulder axis
+constexpr double FOREARM    = 71.0;   // elbow -> gripper mount
+constexpr double GRIPPER    = 60.0;   // gripper mount -> jaw tips
+constexpr double TOOL_RISE  = 10.0;   // forearm line -> jaws, perpendicular, on top (-J3 side)
+constexpr double LINK_D1 = PLATFORM_H + SHOULDER_H;   // table -> shoulder
+constexpr double LINK_A2 = 75.0;                      // shoulder -> elbow
+constexpr double LINK_A3 = FOREARM + GRIPPER;         // elbow -> jaw tips, along the forearm
 
 // ---------------------------------------------------------------- joints ---
 // Joint angles (deg).  theta2/theta3 are measured from vertical: J2 = J3 = 0 is the arm

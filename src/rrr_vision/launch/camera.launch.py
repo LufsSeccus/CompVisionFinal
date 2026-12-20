@@ -16,7 +16,8 @@ def generate_launch_description():
     topic = LaunchConfiguration("topic")
     return LaunchDescription([
         DeclareLaunchArgument("device", default_value="1080P Web Camera",
-                              description="/dev/videoN or part of the camera name"),
+                              description="/dev/videoN, part of the camera name, or a phone "
+                                          "stream (rtsp://... / http://...)"),
         DeclareLaunchArgument("topic", default_value="/camera/image_raw"),
         DeclareLaunchArgument("publish_width", default_value="480",
                               description="width of the published image (0 = full 1280); "

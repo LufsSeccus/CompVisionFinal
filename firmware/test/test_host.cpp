@@ -11,7 +11,7 @@ int fails=0;
 #define CHECK(c) do{ if(!(c)){ printf("FAIL %s:%d %s\n",__FILE__,__LINE__,#c); fails++; } }while(0)
 int main(){
   JointLimits L{{cfg::J1_MIN,cfg::J2_MIN,cfg::J3_MIN},{cfg::J1_MAX,cfg::J2_MAX,cfg::J3_MAX}};
-  Kinematics k(40,75,71,L);
+  Kinematics k(cfg::LINK_D1,cfg::LINK_A2,cfg::LINK_A3,cfg::TOOL_RISE,L);
   int ok=0,tot=0; double maxerr=0; JointAngles r0;
   for(double a=L.min[0];a<=L.max[0];a+=7.5) for(double b=L.min[1];b<=L.max[1];b+=7.5) for(double c=L.min[2];c<=L.max[2];c+=7.5){
     if(b==0 && c==0) continue;   // straight up: on the Z axis, yaw undefined
@@ -24,7 +24,7 @@ int main(){
   printf("IK roundtrip: %d/%d solved, max pos err %.2e mm\n",ok,tot,maxerr);
   CHECK(maxerr<1e-6); CHECK(ok==tot);
   // the old ring-shaped workspace: block tops (z 20) close to the base must be reachable now
-  CHECK(k.inverse({50,0,20},r0)==IkResult::Ok); CHECK(k.inverse({140,0,20},r0)==IkResult::Ok);
+  CHECK(k.inverse({60,0,20},r0)==IkResult::Ok); CHECK(k.inverse({140,0,20},r0)==IkResult::Ok);
   JointAngles r; CHECK(k.inverse({500,0,0},r)==IkResult::OutOfReach);
   CHECK(k.inverse({NAN,0,0},r)==IkResult::Invalid);
   Vec3 home=k.forward({0,30,60}); printf("home = %.2f %.2f %.2f\n",home.x,home.y,home.z);

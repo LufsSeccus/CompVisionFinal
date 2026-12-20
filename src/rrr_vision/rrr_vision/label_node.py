@@ -8,7 +8,9 @@ Publishes   /vision/labels            std_msgs/String, JSON list, one entry per 
                 {"label": "A", "confidence": 0.97, "top": [["A", 0.97], ...],
                  "u": 633.1, "v": 236.4,              # px in the full frame
                  "x_mm": 81.2, "y_mm": -4.5,          # arm base frame (null without calibration)
-                 "angle": 6.0, "side_px": 75.0}
+                 "angle": 6.0,                       # deg, rectangle in the image
+                 "angle_arm": 12.0,                  # deg mod 90, block edge in the arm frame
+                 "side_px": 75.0}
             /vision/image_annotated   sensor_msgs/Image (bgr8, publish_width wide): boxes and
                                       readings, shown by the HMI's camera panel
 
@@ -41,7 +43,7 @@ from std_msgs.msg import String
 
 from rrr_vision.cnn import DEFAULT_MODEL, Cnn
 from rrr_vision.labels import find_labels
-from rrr_vision.table_map import DEFAULT_PATH, TableMap
+from rrr_vision.table_map import ARM_MODEL, DEFAULT_PATH, TableMap
 
 
 def draw(frame, labels, readings, min_conf, rejects=()):
@@ -85,6 +87,12 @@ class LabelNode(Node):
             self.map = TableMap.load(cal)
             self.get_logger().info(f"calibration {cal} ({self.map.info.get('model', 'homography')}, "
                                    f"leave-one-out {self.map.info.get('loo_rms_mm')} mm)")
+            if self.map.info.get("arm_model") != ARM_MODEL:
+                self.get_logger().error(
+                    f"this calibration was made with another arm geometry "
+                    f"({self.map.info.get('arm_model', 'before the platform/gripper lengths')}, now "
+                    f"{ARM_MODEL}): its mm are wrong. Labels get pixels only - run calibrate_node again")
+                self.map = None
         else:
             self.get_logger().warn(f"no calibration at {cal}: labels get pixels only")
         self.get_logger().info(f"CNN {self.cnn.path}")
@@ -123,12 +131,21 @@ class LabelNode(Node):
                 rd = {"label": self.cnn.classes[order[0]], "confidence": round(float(p[order[0]]), 4),
                       "top": [[self.cnn.classes[i], round(float(p[i]), 4)] for i in order[:3]]}
             readings.append(rd)
-            xy = self.map.to_mm([lbl.center], (w, h))[0] if self.map is not None else (None, None)
+            xy, ang_arm = (None, None), None
+            if self.map is not None:
+                # centre, and one paper edge, in the arm frame: the block's rotation there
+                # (mod 90: a square looks the same every quarter turn)
+                c0 = self.map.to_mm([lbl.center, *lbl.corners[:2]], (w, h))
+                xy = c0[0]
+                e = c0[2] - c0[1]
+                ang_arm = float(np.degrees(np.arctan2(e[1], e[0])) % 90.0)
             out.append({**(rd or {"label": None, "confidence": 0.0, "top": []}),
                         "u": round(lbl.center[0], 1), "v": round(lbl.center[1], 1),
                         "x_mm": None if xy[0] is None else round(float(xy[0]), 1),
                         "y_mm": None if xy[1] is None else round(float(xy[1]), 1),
-                        "angle": round(lbl.angle, 1), "side_px": round(float(min(lbl.size)), 1)})
+                        "angle": round(lbl.angle, 1),
+                        "angle_arm": None if ang_arm is None else round(ang_arm, 1),
+                        "side_px": round(float(min(lbl.size)), 1)})
         self.pub_labels.publish(String(data=json.dumps(out)))
 
         if self.pub_image.get_subscription_count():

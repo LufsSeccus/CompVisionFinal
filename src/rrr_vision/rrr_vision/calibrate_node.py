@@ -31,10 +31,10 @@ from rclpy.qos import qos_profile_sensor_data, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import Image
 from std_msgs.msg import String
 
-from rrr_vision.table_map import DEFAULT_PATH, MIN_POINTS, TableMap, best
+from rrr_vision.table_map import ARM_MODEL, DEFAULT_PATH, MIN_POINTS, TableMap, best, reach_at
 
 WINDOW = "calibrate"
-REACH_MM = 75.0 + 71.0          # LINK_A2 + LINK_A3 (rrr_arm_hmi/config.py)
+REACH_MM = reach_at(20.0)        # at the block tops
 HOVER_MM = 15.0                 # test moves stop this far above the label plane
 GOOD_MM, OK_MM = 2.0, 4.0       # colour thresholds for errors
 
@@ -161,7 +161,7 @@ class CalibrateNode(Node):
             self.get_logger().warn("need at least 3 pairs before saving")
             return
         tm, err = self.fit
-        tm.info = {"model": err["model"], "rms_mm": round(err["rms"], 3), "max_mm": round(err["max"], 3),
+        tm.info = {"arm_model": ARM_MODEL, "model": err["model"], "rms_mm": round(err["rms"], 3), "max_mm": round(err["max"], 3),
                    "loo_rms_mm": None if err["loo_rms"] is None else round(err["loo_rms"], 3),
                    "image_topic": self.get_parameter("image_topic").value}
         zs = [p["z"] for p in self.pairs]

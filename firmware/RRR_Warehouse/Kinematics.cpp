@@ -11,15 +11,15 @@ inline double clamp1(double v) { return v < -1.0 ? -1.0 : (v > 1.0 ? 1.0 : v); }
 inline double fabsd(double v)  { return v < 0 ? -v : v; }
 }  // namespace
 
-Kinematics::Kinematics(double d1, double a2, double a3, const JointLimits& limits)
-    : d1_(d1), a2_(a2), a3_(a3), lim_(limits) {}
+Kinematics::Kinematics(double d1, double a2, double a3, double rise, const JointLimits& limits)
+    : d1_(d1), a2_(a2), a3_(sqrt(a3 * a3 + rise * rise)), e3_(-atan2(rise, a3)), lim_(limits) {}
 
 double Kinematics::minReach() const { return fabsd(a2_ - a3_); }
 
 Vec3 Kinematics::forward(const JointAngles& q) const {
     const double t1 = q.j1 * kRad;
     const double t2 = q.j2 * kRad;
-    const double t3 = q.j3 * kRad;
+    const double t3 = q.j3 * kRad + e3_;
 
     const double r = a2_ * sin(t2) + a3_ * sin(t2 + t3);
     Vec3 p;
@@ -83,7 +83,7 @@ IkResult Kinematics::solvePlanar(double t1, double r, double z, ElbowConfig cfg,
     JointAngles q;
     q.j1 = t1 * kDeg;
     q.j2 = t2 * kDeg;
-    q.j3 = t3 * kDeg;
+    q.j3 = (t3 - e3_) * kDeg;
 
     if (!isfinite(q.j1) || !isfinite(q.j2) || !isfinite(q.j3)) return IkResult::Invalid;
     if (!withinLimits(q)) return IkResult::JointLimit;

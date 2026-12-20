@@ -28,8 +28,10 @@ from .common import caption, unit_label
 
 MOTION_STATES = ("IDLE", "MOVING")
 # (label, mm per click for R and H, deg per click for theta); 0 = hold-to-run
-JOG_STEPS = (("HOLD", 0.0, 0.0), ("10 mm · 3°", 10.0, 3.0), ("1 mm · 1°", 1.0, 1.0),
-             ("0.5 mm · 0.5°", 0.5, 0.5))
+# No finer steps: the cheap servos do not move at all for about a degree (dead band).
+JOG_STEPS = (("HOLD", 0.0, 0.0), ("5 mm · 5°", 5.0, 5.0), ("10 mm · 10°", 10.0, 10.0))
+JOINT_STEP_DEG = 5.0             # arrows of the typed joint angles
+CONFIRM_ABOVE_DEG = 15.0         # typed joint moves bigger than this ask first
 
 
 def _spin(lo, hi, val=0.0, step=1.0, dec=1, suffix=""):
@@ -52,6 +54,7 @@ class ControlPanel(QGroupBox):
         self._state = "UNKNOWN"
         self._jog_dir = (0, 0, 0)
         self._jog_r = None
+        self._joint_goal = None          # last JOINT target, while the arm is still moving to it
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(6, 10, 6, 6)
@@ -65,7 +68,7 @@ class ControlPanel(QGroupBox):
         # --- target move -------------------------------------------------------
         tgt = QGridLayout()
         reach = C.LINK_A2 + C.LINK_A3
-        self.tx = _spin(-reach, reach, 100.0)
+        self.tx = _spin(-reach, reach, 140.0)
         self.ty = _spin(-reach, reach, 0.0)
         self.tz = _spin(-50, C.LINK_D1 + reach, 80.0)
         for i, (name, sp) in enumerate((("X", self.tx), ("Y", self.ty), ("Z", self.tz))):
@@ -92,6 +95,24 @@ class ControlPanel(QGroupBox):
         self.lin_btn.clicked.connect(lambda: self._move(linear=True))
         self.ptp_btn.clicked.connect(lambda: self._move(linear=False))
 
+        # --- typed joint angles --------------------------------------------------
+        jt = QGridLayout()
+        self.joint_spins = []
+        for i, (lo, hi) in enumerate(C.JOINT_LIMITS):
+            sp = _spin(lo, hi, (0.0, 30.0, 60.0)[i], JOINT_STEP_DEG, 0, "°")
+            sp.setToolTip(f"Type an angle ({lo:.0f} to {hi:.0f}°) or use the arrows "
+                          f"({JOINT_STEP_DEG:.0f}° steps), then MOVE JOINTS")
+            jt.addWidget(caption(f"JOINT {i + 1}"), 0, i)
+            jt.addWidget(sp, 1, i)
+            sp.valueChanged.connect(self._check_joints)
+            self.joint_spins.append(sp)
+        self.joint_btn = QPushButton("MOVE JOINTS")
+        self.joint_btn.clicked.connect(self._move_joints)
+        jt.addWidget(self.joint_btn, 1, 3)
+        self.joint_lbl = QLabel()
+        jt.addWidget(self.joint_lbl, 2, 0, 1, 4)
+        outer.addLayout(jt)
+
         # --- jog ---------------------------------------------------------------
         # HOLD: hold-to-run (dead-man). A step size: one click = one jog of that size, for
         # putting the tip precisely on a spot (camera calibration).
@@ -112,7 +133,7 @@ class ControlPanel(QGroupBox):
         for i, (name, step, _) in enumerate(JOG_STEPS):
             b = QPushButton(name)
             b.setCheckable(True)
-            b.setChecked(i == 0)
+            b.setChecked(i == 1)
             b.setToolTip("Hold a jog button to move" if step == 0 else
                          f"Each click moves the tip {name.replace(' · ', ' (R, H) or ')} (θ)")
             self.jog_mode.addButton(b, i)
@@ -206,10 +227,11 @@ class ControlPanel(QGroupBox):
         self.stop_btn.clicked.connect(lambda: self._send_logged("STOP", self.link.stop))
         outer.addStretch(1)
 
-        self._motion_widgets = [self.tx, self.ty, self.tz, self.copy_btn, self.lin_btn, self.ptp_btn,
+        self._motion_widgets = [*self.joint_spins, self.joint_btn, self.tx, self.ty, self.tz, self.copy_btn, self.lin_btn, self.ptp_btn,
                                 *self.jog_btns, *self.jog_mode_btns, *self.jog_frame_btns, self.open_btn, self.close_btn, self.grip_slider,
                                 self.grip_set, self.speed, self.speed_set, self.home_btn]
         self._check_target()
+        self._check_joints()
         self.set_interlock(False, "UNKNOWN")
 
     # ------------------------------------------------------------ interlocks
@@ -221,6 +243,7 @@ class ControlPanel(QGroupBox):
         self.stop_btn.setEnabled(online)
         if motion_ok:
             self._check_target()
+            self._check_joints()
         if not motion_ok:
             self._jog_stop(send=False)
         if not online:
@@ -261,6 +284,41 @@ class ControlPanel(QGroupBox):
         if t:
             for sp, v in zip((self.tx, self.ty, self.tz), t.pos):
                 sp.setValue(v)
+            self._show_joints(t.q)
+
+    def _show_joints(self, q):
+        for sp, v in zip(self.joint_spins, q):
+            sp.setValue(v)
+
+    def _check_joints(self):
+        """Where the typed angles put the jaw tips; refuse poses below the table."""
+        x, y, z = K.forward(K.Joints(*(sp.value() for sp in self.joint_spins)))
+        r = math.hypot(x, y)
+        low = z < 0
+        self.joint_lbl.setText(f"✖ Tip would be {-z:.0f} mm below the table" if low else
+                               f"✔ Tip goes to r {r:.0f}  h {z:.0f} mm")
+        self.joint_lbl.setStyleSheet(f"color: {T.TEXT if low else T.TEXT_DIM};"
+                                     + (" font-weight: bold;" if low else ""))
+        self.joint_btn.setEnabled(not low and self._online and self._state in MOTION_STATES)
+
+    def _move_joints(self):
+        for sp in self.joint_spins:
+            sp.interpretText()                   # take a number still being typed
+        q = [sp.value() for sp in self.joint_spins]
+        self._check_joints()
+        t = self.link.last
+        if t is None or not self.joint_btn.isEnabled():
+            return
+        big = max(abs(a - b) for a, b in zip(q, t.q))
+        if big > CONFIRM_ABOVE_DEG and not self._confirm(
+                "Confirm motion", "Move joints\n\nfrom  " + " / ".join(f"{v:.0f}°" for v in t.q)
+                + "\nto    " + " / ".join(f"{v:.0f}°" for v in q) + "\n\nWorkspace clear?"):
+            return
+        self._send_logged("JOINT -> " + " / ".join(f"{v:.0f}°" for v in q), lambda: self._send_joint(q))
+
+    def _send_joint(self, q):
+        self._joint_goal = list(q)
+        return self.link.joint(*q)
 
     def _confirm(self, title: str, text: str) -> bool:
         box = QMessageBox(QMessageBox.Question, title, text, QMessageBox.Yes | QMessageBox.Cancel, self)
@@ -300,6 +358,8 @@ class ControlPanel(QGroupBox):
             b.setText(f"{name} {'+' if i % 2 == 0 else '−'}  {plus if i % 2 == 0 else minus}")
 
     def update_telemetry(self, t):
+        if t.state != "MOVING":
+            self._joint_goal = None
         x, y, z = t.pos
         r, th, h = K.to_cylindrical(x, y, z)
         j1, j2, j3 = t.q
@@ -316,6 +376,7 @@ class ControlPanel(QGroupBox):
         """d = (r, θ, h) unit direction; mm for R/H and deg for θ."""
         if self.link.last is None:
             return
+        self._joint_goal = None
         delta = K.cylindrical_delta(self.link.last.pos, d[0] * mm, d[1] * deg, d[2] * mm,
                                     keep_r=keep_r)
         if delta is None:                       # on the base axis: R/θ undefined
@@ -327,7 +388,8 @@ class ControlPanel(QGroupBox):
     def _joint_target(self, d, deg):
         """Current joints + deg on the jogged joint, clamped to the limits. deg None = go to
         the limit (hold mode: the arm runs at its joint speed until STOP on release)."""
-        q = list(self.link.last.q)
+        # quick clicks add up: count from where the arm is going, not from where it is now
+        q = list(self._joint_goal or self.link.last.q)
         k = next(i for i, v in enumerate(d) if v)
         lo, hi = C.JOINT_LIMITS[k]
         q[k] = (hi if d[k] > 0 else lo) if deg is None else q[k] + d[k] * deg
@@ -340,14 +402,18 @@ class ControlPanel(QGroupBox):
         mm, deg = self._jog_steps()
         if self._joint_frame():
             if mm == 0:
-                self.link.joint(*self._joint_target(d, None))
+                self._send_joint(self._joint_target(d, None))
                 self._jog_dir = d
                 self._jog_r = None
                 self._jog_timer.start()        # marks the jog active: release sends STOP
             else:
-                self.link.joint(*self._joint_target(d, deg))
+                q = self._joint_target(d, deg)
+                self._send_joint(q)
+                self._show_joints(q)
         elif mm == 0:
             self._jog_start(d)
+        elif d[1]:                             # θ step = J1 turns: exact, no 10 mm jog limit
+            self._send_joint(self._joint_target((d[1], 0, 0), deg))
         else:
             self._jog_send(d, mm, deg)
 
@@ -379,6 +445,8 @@ class ControlPanel(QGroupBox):
     def _jog_stop(self, send: bool = True):
         was = self._jog_timer.isActive()
         self._jog_timer.stop()
+        if was:
+            self._joint_goal = None
         if was and send:
             self.link.stop()
 

@@ -18,22 +18,30 @@ class Joints:
     j3: float = 0.0
 
 
-def forward(q: Joints, d1=C.LINK_D1, a2=C.LINK_A2, a3=C.LINK_A3):
+# Straight link elbow -> jaw tips and its angle from the forearm (see Kinematics.hpp)
+A3E, E3 = math.hypot(C.LINK_A3, C.TOOL_RISE), -math.atan2(C.TOOL_RISE, C.LINK_A3)
+
+
+def forward(q: Joints, d1=C.LINK_D1, a2=C.LINK_A2):
     """Returns (x, y, z) of the TCP."""
     t1, t2, t3 = (math.radians(v) for v in (q.j1, q.j2, q.j3))
-    r = a2 * math.sin(t2) + a3 * math.sin(t2 + t3)
-    return (r * math.cos(t1), r * math.sin(t1), d1 + a2 * math.cos(t2) + a3 * math.cos(t2 + t3))
+    r = a2 * math.sin(t2) + A3E * math.sin(t2 + t3 + E3)
+    return (r * math.cos(t1), r * math.sin(t1), d1 + a2 * math.cos(t2) + A3E * math.cos(t2 + t3 + E3))
 
 
-def chain_points(q: Joints, d1=C.LINK_D1, a2=C.LINK_A2, a3=C.LINK_A3):
-    """Base, shoulder, elbow, TCP positions as (x, y, z) tuples, for drawing."""
+def chain_points(q: Joints, d1=C.LINK_D1, a2=C.LINK_A2):
+    """Base, shoulder, elbow, gripper mount, jaws' inner end, jaw tips as (x, y, z), for drawing."""
     t1, t2, t3 = (math.radians(v) for v in (q.j1, q.j2, q.j3))
-    c1, s1 = math.cos(t1), math.sin(t1)
-    r_e = a2 * math.sin(t2)
-    z_e = d1 + a2 * math.cos(t2)
-    r_t = r_e + a3 * math.sin(t2 + t3)
-    z_t = z_e + a3 * math.cos(t2 + t3)
-    return [(0.0, 0.0, 0.0), (0.0, 0.0, d1), (r_e * c1, r_e * s1, z_e), (r_t * c1, r_t * s1, z_t)]
+    a = t2 + t3                                       # forearm direction, from vertical
+    r_e, z_e = a2 * math.sin(t2), d1 + a2 * math.cos(t2)
+
+    def on_forearm(along, rise):
+        return (r_e + along * math.sin(a) - rise * math.cos(a),
+                z_e + along * math.cos(a) + rise * math.sin(a))
+
+    rz = [(0.0, 0.0), (0.0, d1), (r_e, z_e), on_forearm(C.FOREARM, 0.0),
+          on_forearm(C.FOREARM, C.TOOL_RISE), on_forearm(C.LINK_A3, C.TOOL_RISE)]
+    return [(r * math.cos(t1), r * math.sin(t1), z) for r, z in rz]
 
 
 def _within(q: Joints) -> bool:
@@ -52,11 +60,11 @@ def _planar(t1, r, z, d1, a2, a3):
     if alpha < -math.pi / 2:        # below and behind the shoulder: +184 deg, not -176
         alpha += 2 * math.pi
     beta = 0.0 if d < 1e-6 else math.acos(max(-1.0, min(1.0, (a2 * a2 + d_sq - a3 * a3) / (2 * a2 * d))))
-    q = Joints(math.degrees(t1), math.degrees(alpha - beta), math.degrees(t3))
+    q = Joints(math.degrees(t1), math.degrees(alpha - beta), math.degrees(t3 - E3))
     return (q, "ok") if _within(q) else (None, "joint limit")
 
 
-def inverse(x, y, z, d1=C.LINK_D1, a2=C.LINK_A2, a3=C.LINK_A3):
+def inverse(x, y, z, d1=C.LINK_D1, a2=C.LINK_A2, a3=A3E):
     """Elbow-up IK. Returns (Joints, "ok") or (None, reason)."""
     rh = math.hypot(x, y)
     yaw = 0.0 if rh < 1e-3 else math.atan2(y, x)

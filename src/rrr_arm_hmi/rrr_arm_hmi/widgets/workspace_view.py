@@ -15,7 +15,7 @@ from .. import config as C
 from .. import kinematics as K
 from .. import theme as T
 
-REACH = C.LINK_A2 + C.LINK_A3
+REACH = C.LINK_A2 + K.A3E
 
 
 class _View(QWidget):
@@ -128,7 +128,7 @@ class _View(QWidget):
                 p.drawEllipse(c, 4.5, 4.5)
             # TCP
             p.setBrush(QColor(T.TEXT))
-            p.drawEllipse(pts[3], 5, 5)
+            p.drawEllipse(pts[-1], 5, 5)
 
 
 class WorkspaceView(QGroupBox):

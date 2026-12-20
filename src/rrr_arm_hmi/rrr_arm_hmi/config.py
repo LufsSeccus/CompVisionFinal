@@ -10,9 +10,13 @@ GRAPH_POLL_MS = 1000            # ROS graph scan for the connection panel
 AGENT_PORT = 8888               # micro-ROS agent UDP port (informational)
 
 # --- arm geometry (mm) -------------------------------------------------------
-LINK_D1 = 40.0
+# Same numbers as firmware Config.hpp. z = 0 is the table; the tip is the gripper's jaw tips.
+PLATFORM_H, SHOULDER_H = 40.0, 38.5     # table -> robot base -> shoulder axis
+FOREARM, GRIPPER = 71.0, 60.0           # elbow -> gripper mount -> jaw tips
+TOOL_RISE = 10.0                        # jaws on top of the forearm line when it is horizontal
+LINK_D1 = PLATFORM_H + SHOULDER_H
 LINK_A2 = 75.0
-LINK_A3 = 71.0
+LINK_A3 = FOREARM + GRIPPER
 JOINT_LIMITS = ((-90.0, 90.0), (0.0, 120.0), (0.0, 150.0))   # J2 = J3 = 0: straight up
 SERVO_MAP = ((90.0, -1), (0.0, 1), (180.0, -1))   # servo = offset + dir * joint (firmware Config.hpp)
 GRIP_LIMITS = (60.0, 180.0)      # firmware GRIP_MIN/MAX: below 60 the closed jaws stall the servo

@@ -26,10 +26,10 @@ a learning problem.
 | Arm control: IK, trajectories, gripper, safety | `firmware/` | done |
 | Operator HMI and arm simulator | `src/rrr_arm_hmi/` | done |
 | Tablet capture of handwriting | `tools/handwriting/` | done |
-| Dataset: MNIST/EMNIST subset, tablet drawings, camera photos | outside git | to do |
-| CNN design, training, evaluation | `training/` | v1 and v1-rot trained (see `docs/DEVLOG.md`) |
-| Vision node: camera, label detection, CNN inference | `src/rrr_vision/` | camera, calibration, label detection done; CNN v2 to do |
-| Sorting logic: class → bin, pick and place | in `src/rrr_vision/` (planned) | to do |
+| Dataset: MNIST/EMNIST subset, tablet drawings, camera photos | outside git | collected; more camera photos needed |
+| CNN design, training, evaluation | `training/` | v1, v1-rot and v2 trained (see `docs/DEVLOG.md`) |
+| Vision node: camera, label detection, CNN inference | `src/rrr_vision/` | camera, label detection and reading work; calibration to redo |
+| Sorting logic: class → bin, pick and place | `src/rrr_vision/` | single-block pick test written, not yet run on the arm; sorting to do |
 
 ## Repository layout
 
@@ -71,6 +71,7 @@ src/rrr_vision/               ROS 2 package: camera node (label detection, CNN, 
   launch/camera.launch.py       camera + HMI showing it (sim:=true adds the simulated arm)
 docs/ros_topics.pdf           ROS topic tree and node graph (rebuild: docs/build.sh)
 docs/cnn_diagram.png/.pdf     the CNN with a real drawing flowing through it (training/cnn_diagram.py)
+docs/CODE_GUIDE.md            what every file does
 docs/DEVLOG.md                dev log: progress, decisions, background notes for the report
 ```
 
@@ -321,6 +322,23 @@ echo 'ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="2bdf", ATTR{idProduct}==
 
 It also draws 500 mA (USB 2 maximum); if it hangs again, use a powered USB hub.
 
+### Phone as the camera
+
+No app needed: the PC hosts a page and the phone's browser sends its camera picture to it.
+
+```bash
+python3 tools/phone_camera/server.py      # then open http://127.0.0.1:8090/ on the PC
+ros2 launch rrr_vision camera.launch.py device:=http://127.0.0.1:8090/video
+```
+
+Scan the QR code with the phone (same Wi-Fi), accept the certificate warning (the PC makes its
+own certificate, browsers only open the camera over https) and press Start. Hold the phone in
+landscape, set Auto-Lock to Never, keep it charging. A browser cannot lock focus or exposure.
+Switching the camera means recalibrating.
+
+`device` also takes the RTSP or HTTP/MJPEG address of a streaming app. Pictures are cropped and
+scaled to 1280x720, and the node reconnects after dropouts.
+
 ### Calibration (pixel → arm position)
 
 The camera looks down at a flat table, so a pixel and a position on one plane are linked by a
@@ -334,6 +352,12 @@ With the arm connected (micro-ROS agent running) and the camera publishing:
 ```bash
 ros2 run rrr_vision calibrate_node        # -p output:=... (default ~/.ros/rrr_vision/calibration.yaml)
 ```
+
+The mm are in the arm's frame: origin on the base axis, **z = 0 at the table**. The geometry
+(platform 40 + shoulder 38.5, upper arm 75, forearm 71 + gripper 60 mm, jaws 10 mm on top
+of the forearm line) is in `Config.hpp`,
+`rrr_arm_hmi/config.py` and `rrr_vision/table_map.py`; change all three together, reflash and
+recalibrate. `label_node` ignores a calibration made with other lengths.
 
 1. Put 6–9 blocks with a small dot sticker on top, spread over the arm's reach (edges too).
 2. For each: jog the tip onto the dot centre in the HMI and press **R** (records
@@ -373,6 +397,19 @@ undo, `Q` = quit. Saves the straightened colour label (128×128) and the 28×28 
 `~/handwriting_data/camera/{raw,mnist}/<class>/<time>_<writer>.png`. A label is saved again
 only after it moved 15 px or turned 10°, so no duplicate photos end up on both sides of the
 train/validation split.
+
+### Pick test
+
+```bash
+ros2 run rrr_vision pick_test        # -p grip_z:=10 -p hover_z:=60 -p grip_close:=<deg>
+```
+
+Lists the labels `label_node` sees (reading, x/y mm, distance, how far the block is turned from
+the jaws). Pick one by number, or type `x y` in mm. Then step by step, each waiting for Enter
+(`a` = run the rest, `s` = skip, `q` = STOP): open, above the block, straight down to `grip_z`,
+close, lift, down again, open, up. A refused command, FAULT/ESTOP or timeout aborts with STOP.
+The jaws turn with the base (no wrist), so they close along the base direction; a block turned
+far from it is gripped across its corners. Needs a good calibration and measured gripper angles.
 
 ## Training the CNN
 

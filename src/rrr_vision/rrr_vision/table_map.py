@@ -18,6 +18,17 @@ import cv2
 import numpy as np
 import yaml
 
+# Arm geometry the calibration's mm refer to (firmware Config.hpp): table -> shoulder,
+# upper arm, elbow -> jaw tips along the forearm, jaws on top of it. Positions recorded with other numbers are in another frame.
+ARM_D1, ARM_A2, ARM_A3, ARM_RISE = 78.5, 75.0, 131.0, 10.0
+ARM_MODEL = f"d{ARM_D1:g}-a{ARM_A2:g}-a{ARM_A3:g}-top{ARM_RISE:g}"
+
+
+def reach_at(z_mm: float) -> float:
+    """Largest distance from the base axis the jaw tips reach at height z above the table."""
+    return max(0.0, (ARM_A2 + ARM_A3) ** 2 + ARM_RISE ** 2 - (ARM_D1 - z_mm) ** 2) ** 0.5
+
+
 DEFAULT_PATH = Path.home() / ".ros" / "rrr_vision" / "calibration.yaml"
 
 

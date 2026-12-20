@@ -5,6 +5,35 @@ Background notes for the report are at the end.
 
 ---
 
+## 2026-12-20: platform and gripper length, typed joint angles
+
+- **Geometry.** The robot stands on a 40 mm platform and the gripper's length was not in the model.
+  Measured: robot base to shoulder 38.5 mm, gripper 60 mm, jaws 10 mm on top of the forearm line.
+  Now z = 0 is the table and the TCP is the point between the jaw tips. The offset keeps the IK
+  closed form: elbow to tips is a straight link of sqrt(131² + 10²) = 131.4 mm, turned
+  atan(10/131) = 4.4° up from the forearm. Reach: r 57–197 mm at block height (z 20), 93–205 mm at
+  travel height (z 60).
+- **Open: pose at HOME.** The firmware on the arm (flashed 12-17 13:54) commands J2 30°, J3 60°:
+  tips at 40 + 38.5 + 75 cos 30° + 10 = 153.5 mm. Observed after power-on: upper arm about 60° from
+  vertical, last link about level, tips at ~130 mm, which fits J2 60°, J3 30° (126 mm). That means
+  both servo horns are ~30° off. But the points recorded on 12-17 rule out such an offset at that
+  time (tips would have been below the table). Test first: `JOINT 0 0 0` must point both links
+  straight up. If the upper arm leans 30° forward instead, set J2_OFFSET −30 and J3_OFFSET 150.
+- **Grip height.** Tips at z = 10 mm, the centre of the 20 mm cube (`pick_test` `grip_z`). The
+  fingers are not vertical there (no wrist): 17° from vertical at r 100 mm, 39° at r 160 mm.
+- Calibrations now store the arm geometry; `label_node` refuses one made with other lengths.
+- **Coarse servos.** The servos ignore very small moves, so the 1 and 0.5 mm steps are gone: jog
+  steps are 5 mm / 5° and 10 mm / 10°. Joint angles can be typed (5° arrows, MOVE JOINTS); the
+  panel shows where the tip will go and refuses poses below the table. Quick clicks add up, and
+  a θ click turns J1 directly.
+- **Phone camera.** An iPhone XR has no USB webcam mode, so the PC hosts an https page
+  (`tools/phone_camera/`): the phone's browser posts JPEGs, the next one only after the previous
+  arrived (no growing delay), and the server offers them to `camera_node` as an MJPEG stream on
+  127.0.0.1. Works with the iPhone XR; stop and restart tested with Firefox and a fake camera.
+
+- **Next:** `JOINT 0 0 0` check, flash, calibrate with the phone camera, pick test; more camera
+  photos from several writers for CNN v3; then the sorting node.
+
 ## 2026-12-17 (evening): CNN v2
 
 - **Data:** tablet drawings now include writer Bao (201); 108 camera photos from capture_node
@@ -34,6 +63,13 @@ Background notes for the report are at the end.
   the photos, but confident readings more often right (85 → 89 % above 0.9), tablet 91.5 →
   94.7 %, held-out writer 94.2 → 96.2 %. Now on in `label_node` / `capture_node`
   (`rotations`, default 16), and v2 is their default model.
+- **Pick test tool** (`pick_test`): terminal, step-by-step pick of a label from
+  `/vision/labels` (open → above → down → close → lift → down → open → up), each step waiting
+  for the previous one to finish (state IDLE and tip at the target, or the gripper settled).
+  `label_node` now also gives the block's edge angle in the arm frame: the 3-DOF arm has no
+  wrist, so the jaws close along the base direction and a block turned up to 45° from it is
+  gripped across its corners. Checked against the simulator: full sequence, and an
+  unreachable target aborts with STOP.
 - **Next:** more photos is the lever — several writers, any angle, more light, ~50 per class
   and ~50 "not a label" — then retrain (v3) and choose the threshold on a larger photo set.
 

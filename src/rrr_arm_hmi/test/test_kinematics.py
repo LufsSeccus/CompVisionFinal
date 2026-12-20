@@ -48,3 +48,14 @@ def test_cylindrical_jog():
     big = K.cylindrical_delta((140.0, 0.0, 20.0), dtheta_deg=10)  # 24 mm of chord: scaled down
     assert max(abs(v) for v in big) <= C.JOG_MAX_STEP_MM + 1e-9
     assert K.cylindrical_delta((1.0, 1.0, 200.0), dr=1) is None
+
+
+def test_home_tip_position():
+    # forearm horizontal at HOME: 40 + 38.5 + 75 cos30 + 10 on top = 153.5 mm
+    x, y, z = K.forward(K.Joints(0, 30, 60))
+    assert abs(x - 168.5) < 0.01 and y == 0 and abs(z - 153.45) < 0.01
+
+
+def test_drawn_arm_ends_at_the_tip():
+    for q in (K.Joints(0, 30, 60), K.Joints(-40, 70, 95), K.Joints(25, 10, 5)):
+        assert max(abs(a - b) for a, b in zip(K.chain_points(q)[-1], K.forward(q))) < 1e-9

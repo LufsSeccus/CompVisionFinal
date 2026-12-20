@@ -12,7 +12,7 @@ const JointLimits kLimits = {
 }  // namespace
 
 Application::Application()
-    : kin_(cfg::LINK_D1, cfg::LINK_A2, cfg::LINK_A3, kLimits),
+    : kin_(cfg::LINK_D1, cfg::LINK_A2, cfg::LINK_A3, cfg::TOOL_RISE, kLimits),
       motion_(kin_, servos_) {}
 
 void Application::begin(const char* ssid, const char* password, const char* agent_ip) {

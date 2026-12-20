@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Arm camera</title>
+<style>
+ body{margin:0;height:100dvh;background:#111;color:#eee;font:17px system-ui;display:flex;flex-direction:column}
+ video{flex:1;min-height:0;width:100%;object-fit:contain}
+ footer{display:flex;gap:12px;align-items:center;padding:10px 16px calc(10px + env(safe-area-inset-bottom))}
+ button{font:inherit;font-weight:600;padding:12px 22px;border:0;border-radius:8px;background:#257de0;color:#fff}
+ #msg{flex:1}
+</style></head><body>
+<video id="v" autoplay playsinline muted></video>
+<footer><span id="msg">Press Start and allow the camera.</span><button id="go">Start</button></footer>
+<script>
+const W = 1280, H = 720, MAX_FPS = 20;
+const v = document.getElementById('v'), msg = document.getElementById('msg'), go = document.getElementById('go');
+const canvas = document.createElement('canvas'), g = canvas.getContext('2d');
+let stream = null, running = false, lock = null;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function keepAwake() {
+  try { lock = await navigator.wakeLock.request('screen'); } catch (e) { lock = null; }
+}
+async function openCamera() {
+  stream = await navigator.mediaDevices.getUserMedia({audio: false, video: {
+    facingMode: {ideal: 'environment'}, width: {ideal: W}, height: {ideal: H}, frameRate: {ideal: 30}}});
+  stream.getVideoTracks()[0].addEventListener('ended', () => stop('The phone closed the camera. Press Start.'));
+  v.srcObject = stream;
+  await v.play();
+}
+async function loop() {
+  let count = 0, since = performance.now();
+  while (running) {
+    const t = performance.now();
+    if (document.hidden || !v.videoWidth) { await sleep(200); continue; }
+    canvas.width = v.videoWidth; canvas.height = v.videoHeight;
+    g.drawImage(v, 0, 0);
+    const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.9));
+    try {
+      const a = new AbortController(), timer = setTimeout(() => a.abort(), 4000);
+      const r = await fetch('/frame' + location.search, {method: 'POST', body: blob, signal: a.signal});
+      clearTimeout(timer);
+      if (!r.ok) throw new Error(await r.text());
+      count++;
+    } catch (e) {
+      msg.textContent = 'PC not answering, trying again…';
+      await sleep(1000); count = 0; since = performance.now(); continue;
+    }
+    if (t - since > 1000) {
+      msg.textContent = canvas.height > canvas.width ? 'Turn the phone sideways (landscape)'
+        : `Sending ${canvas.width}×${canvas.height}, ${(count * 1000 / (t - since)).toFixed(0)} fps`
+          + (lock ? '' : ' · set Auto-Lock to Never');
+      count = 0; since = t;
+    }
+    await sleep(Math.max(0, 1000 / MAX_FPS - (performance.now() - t)));
+  }
+}
+function stop(text) {
+  running = false;
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  if (lock) { lock.release(); lock = null; }
+  go.textContent = 'Start'; msg.textContent = text;
+}
+go.onclick = async () => {
+  if (running) return stop('Stopped.');
+  go.disabled = true;
+  try {
+    await openCamera(); await keepAwake();
+    running = true; go.textContent = 'Stop'; loop();
+  } catch (e) {
+    msg.textContent = e.name === 'NotAllowedError' ? 'Camera not allowed: allow it for this page in Safari, then reload.'
+                                                   : 'Camera error: ' + e.message;
+  }
+  go.disabled = false;
+};
+document.addEventListener('visibilitychange', () => { if (!document.hidden && running) keepAwake(); });
+</script></body></html>
