@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from . import config as C
 from . import kinematics as K
 
-HOVER_Z = 60.0            # travel height above the table
+HOVER_Z = 45.0            # travel height: a carried block (35 mm) clears the others (20 mm)
 PLACE_GAP = 2.0           # put the block down this much above the grip height
 SPEED = 30.0              # mm/s
 NEAR_MM = 2.0
@@ -22,13 +22,15 @@ class Step:
     text: str
     tip: tuple | None = None       # (x, y, z) to move to
     grip: float | None = None      # gripper angle
+    straight: bool = True          # straight line; False = turn the joints there directly
 
 
 def build(x: float, y: float, grip_z: float, grip_close: float) -> list[Step]:
     up, down, put = (x, y, HOVER_Z), (x, y, grip_z), (x, y, grip_z + PLACE_GAP)
     return [
         Step("Open the gripper", grip=C.GRIP_OPEN),
-        Step(f"Move above the block (h {HOVER_Z:.0f})", tip=up),
+        # a straight line from HOME would leave the shoulder's range on the way to near blocks
+        Step(f"Move above the block (h {HOVER_Z:.0f})", tip=up, straight=False),
         Step(f"Go down to the block (h {grip_z:.0f})", tip=down),
         Step(f"Close the gripper ({grip_close:.0f}°)", grip=grip_close),
         Step(f"Lift (h {HOVER_Z:.0f})", tip=up),

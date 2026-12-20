@@ -12,20 +12,19 @@ namespace cfg {
 
 // ---------------------------------------------------------------- identity ---
 constexpr const char* DEVICE_NAME      = "rrr-arm";      // Wi-Fi hostname
-constexpr const char* FIRMWARE_VERSION = "2.1.0";   // 2.1: own Wi-Fi, updates over Wi-Fi
+constexpr const char* FIRMWARE_VERSION = "2.1.10";   // 2.1: own Wi-Fi, updates over Wi-Fi
 
 // --------------------------------------------------------------- geometry ---
 // base_link: on the base axis, z = 0 at the TABLE surface (the robot stands on a platform).
 // The TCP is the point midway between the gripper's jaw tips. The jaws are parallel to the
 // forearm (no wrist) and sit on top of it when the forearm is horizontal.
-// Lengths measured 2026-12-20. At HOME they put the tips 153.5 mm above the table, but the ruler
-// said ~130: open question, see docs/DEVLOG.md.
+// Lengths measured 2026-12-20. At HOME they put the tips 167 mm above the table.
 // Keep in step with rrr_arm_hmi/config.py and rrr_vision/table_map.py (ARM_*).
 constexpr double PLATFORM_H = 40.0;   // table -> underside of the robot base
-constexpr double SHOULDER_H = 38.5;   // underside of the robot base -> shoulder axis
+constexpr double SHOULDER_H = 42.0;   // underside of the robot base -> shoulder axis
 constexpr double FOREARM    = 71.0;   // elbow -> gripper mount
 constexpr double GRIPPER    = 60.0;   // gripper mount -> jaw tips
-constexpr double TOOL_RISE  = 10.0;   // forearm line -> jaws, perpendicular, on top (-J3 side)
+constexpr double TOOL_RISE  = 20.0;   // forearm line -> jaws, perpendicular, on top (-J3 side)
 constexpr double LINK_D1 = PLATFORM_H + SHOULDER_H;   // table -> shoulder
 constexpr double LINK_A2 = 75.0;                      // shoulder -> elbow
 constexpr double LINK_A3 = FOREARM + GRIPPER;         // elbow -> jaw tips, along the forearm
@@ -35,20 +34,24 @@ constexpr double LINK_A3 = FOREARM + GRIPPER;         // elbow -> jaw tips, alon
 // pointing straight up; +J2 leans the upper arm forward, +J3 folds the forearm forward/down.
 //
 // Servo mapping:  servo_deg = offset + dir * joint_deg
-// Servo horns are mounted so that straight up = servo 0 deg (J2) / 180 deg (J3, mirrored). The whole 0..180 servo
+// Servo horns are mounted so that straight up = about servo 0 deg (J2) / 180 deg (J3, mirrored). The whole servo
 // travel then goes to the useful side (lean forward, fold down) instead of half of it being
 // spent on leaning backwards: with 0 = servo 90 the elbow could bend only 90 deg, so the tip
 // could not get closer than ~100 mm to the shoulder and most of the table was unreachable.
 // If a servo turns the wrong way at +joint, mount it so that straight up = servo 180 and use
 // offset 180, dir -1 (the limits below stay the same).
-constexpr double J1_OFFSET = 90.0; constexpr int J1_DIR = -1;
-constexpr double J2_OFFSET =  0.0; constexpr int J2_DIR = +1;
+// J1: photo from above, servo 1 at 90: the arm pointed 2 deg to its right of the base's centre line.
+// +J1 = left. The calibration points showed that a growing servo angle turns left, so dir is +1.
+constexpr double J1_OFFSET = 92.0; constexpr int J1_DIR = +1;
+// Measured 2026-12-20 on a side photo with servo 2 at 0 and servo 3 at 180, after remounting both
+// horns: upper arm 19 (+-2) deg forward of vertical, last link in line with it (within 2-3 deg).
+constexpr double J2_OFFSET = -19.0; constexpr int J2_DIR = +1;
 constexpr double J3_OFFSET = 180.0; constexpr int J3_DIR = -1;   // elbow servo turns the other way
 
 // Joint limits (deg): inside the servo travel, and short of the links hitting each other
 // (J3 150: forearm folded back to 30 deg from the upper arm) or the table (J2 120).
-constexpr double J1_MIN = -90.0, J1_MAX =  90.0;
-constexpr double J2_MIN =   0.0, J2_MAX = 120.0;
+constexpr double J1_MIN = -90.0, J1_MAX =  88.0;
+constexpr double J2_MIN =  19.0, J2_MAX = 120.0;   // 19 = servo 2 at 0
 constexpr double J3_MIN =   0.0, J3_MAX = 150.0;
 
 constexpr bool inServoRange(double off, int dir, double lo, double hi) {
@@ -62,13 +65,14 @@ static_assert(inServoRange(J3_OFFSET, J3_DIR, J3_MIN, J3_MAX), "J3 limits outsid
 // Gripper servo (deg, direct; smaller = more closed).
 // A hobby servo that is told to go further than the jaws can (jaws touching, or squeezing a
 // block) stalls at full current and burns out - CLOSED at 30 deg did exactly that. So:
-//   GRIP_MIN    = jaws just touching with nothing between them: no command ever goes below.
+//   GRIP_MIN    = lowest angle any command can reach. 0 = no protection: the angle that just grips
+//                 a block is chosen in the HMI (SAVE AS CLOSE), in small steps.
 //   GRIP_CLOSED = a few degrees past touching a 20 mm block: enough grip, small stall.
 // Measure both with the HMI slider (SET) and update them together with rrr_arm_hmi/config.py.
-constexpr double GRIP_MIN    = 60.0;   // provisional, conservative until measured
+constexpr double GRIP_MIN    = 0.0;    // 50 was not closed enough to grip
 constexpr double GRIP_MAX    = 180.0;
 constexpr double GRIP_OPEN   = 140.0;  // was 90: too narrow for the 20 mm blocks
-constexpr double GRIP_CLOSED = 60.0;   // was 30: burned a servo
+constexpr double GRIP_CLOSED = 50.0;   // for GRIP CLOSE typed over USB; the HMI sends its own angle
 static_assert(GRIP_MIN <= GRIP_CLOSED && GRIP_CLOSED < GRIP_OPEN && GRIP_OPEN <= GRIP_MAX,
               "gripper angles out of order");
 
@@ -106,6 +110,7 @@ constexpr uint16_t    AGENT_PORT      = 8888;
 
 constexpr uint32_t ROS_PUBLISH_PERIOD_MS = 50;     // 20 Hz joint_states / tcp_pose / status
 constexpr uint32_t AGENT_PING_PERIOD_MS  = 500;    // connection supervision
+constexpr uint32_t AGENT_QUIET_MS        = 1500;   // ping only when the PC has been silent this long
 constexpr uint32_t AGENT_RETRY_MS        = 1000;   // while waiting for the agent
 constexpr uint32_t AGENT_SEARCH_WAIT_MS  = 150;    // per address with AGENT_IP "auto"
 constexpr int      ROS_TASK_CORE         = 0;      // motion control runs on core 1 (loop())

@@ -12,8 +12,9 @@ class OtaService {
 public:
     using Callback = void (*)(void* ctx);
 
-    // on_start runs before the first byte is written. No password -> updates stay off.
-    void begin(const char* password, Callback on_start, void* ctx);
+    // on_start runs before the first byte is written, on_fail when the update did not work out.
+    // No password -> updates stay off.
+    void begin(const char* password, Callback on_start, Callback on_fail, void* ctx);
     // Call regularly while the arm stands still. Blocks for the whole update once one starts.
     void poll();
 

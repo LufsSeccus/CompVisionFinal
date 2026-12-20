@@ -129,7 +129,7 @@ class CameraNode(Node):
 
     def _open_stream(self, url):
         cap = cv2.VideoCapture(url, cv2.CAP_FFMPEG, [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 5000,
-                                                     cv2.CAP_PROP_READ_TIMEOUT_MSEC, 5000])
+                                                     cv2.CAP_PROP_READ_TIMEOUT_MSEC, 8000])
         if not cap.isOpened():
             self.get_logger().warn(f"cannot open {hide_login(url)}: is the app streaming, and the "
                                    "phone on this network? retrying", throttle_duration_sec=10)

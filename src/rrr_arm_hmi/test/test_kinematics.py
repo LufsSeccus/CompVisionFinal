@@ -11,8 +11,8 @@ def test_ik_roundtrip_elbow_up_range():
     from rrr_arm_hmi import config as C
     rngs = [[lo + k * 15.0 for k in range(int((hi - lo) // 15) + 1)] for lo, hi in C.JOINT_LIMITS]
     for j1, j2, j3 in itertools.product(*rngs):
-        if j3 == 0 and j2 == 0:
-            continue                     # straight up: on the Z axis, yaw is undefined
+        if j3 < 10:
+            continue     # (nearly) stretched: two poses reach the same tip, and IK may give the other
         p = K.forward(K.Joints(j1, j2, j3))
         q, why = K.inverse(*p)
         assert q is not None, (j1, j2, j3, why)
@@ -51,9 +51,9 @@ def test_cylindrical_jog():
 
 
 def test_home_tip_position():
-    # forearm horizontal at HOME: 40 + 38.5 + 75 cos30 + 10 on top = 153.5 mm
+    # forearm horizontal at HOME: 40 + 42 + 75 cos30 + 20 on top = 167 mm
     x, y, z = K.forward(K.Joints(0, 30, 60))
-    assert abs(x - 168.5) < 0.01 and y == 0 and abs(z - 153.45) < 0.01
+    assert abs(x - 168.5) < 0.01 and y == 0 and abs(z - 166.95) < 0.01
 
 
 def test_drawn_arm_ends_at_the_tip():

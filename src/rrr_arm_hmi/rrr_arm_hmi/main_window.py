@@ -31,6 +31,7 @@ from .camera import FrameSource, NullCameraSource
 from .protocol import Ack, Telemetry
 from .widgets.alarm_banner import AlarmBanner
 from .widgets.alarm_table import AlarmTable
+from .widgets.calib_dialog import CalibDialog
 from .widgets.camera_view import CameraView
 from .widgets.connection_panel import ConnectionPanel
 from .widgets.control_panel import ControlPanel
@@ -74,6 +75,7 @@ class MainWindow(QMainWindow):
         self.calib = QProcess(self)
         self.calib.setProcessChannelMode(QProcess.ForwardedChannels)
         self.pick = PickDialog(self.link, self.alarms, self)
+        self.auto = CalibDialog(self.link, self.alarms, self)
 
         self.estop_btn = QPushButton("E-STOP")
         self.estop_btn.setObjectName("estop")
@@ -150,10 +152,12 @@ class MainWindow(QMainWindow):
         self.banner.ack_all_clicked.connect(self.alarms.ack_all)
         self.estop_btn.clicked.connect(self._estop)
         self.reset_btn.clicked.connect(self._reset)
-        self.calib_btn.clicked.connect(self._calibrate)
+        self.calib_btn.clicked.connect(lambda: self._open(self.auto))
+        self.auto.manual_requested.connect(self._calibrate)
+        self.auto.running_changed.connect(self._on_sequence_running)
         self.calib.finished.connect(self._calibration_closed)
-        self.pick_btn.clicked.connect(self._open_pick)
-        self.pick.running_changed.connect(self._on_pick_running)
+        self.pick_btn.clicked.connect(lambda: self._open(self.pick))
+        self.pick.running_changed.connect(self._on_sequence_running)
 
         QShortcut(QKeySequence(Qt.Key_Escape), self, activated=self._stop_key)
         QShortcut(QKeySequence(Qt.Key_F9), self, activated=self.alarms.ack_all)
@@ -225,26 +229,31 @@ class MainWindow(QMainWindow):
 
     # ---------------------------------------------------------------- camera jobs
     def _calibrate(self):
-        self.calib_btn.setEnabled(False)
+        if self.calib.state() != QProcess.NotRunning:
+            return
         self.alarms.log("OPERATOR", "Camera calibration opened")
         # same Python and environment as the HMI; -m avoids a leftover 'ros2 run' child process
         self.calib.start(sys.executable, ["-m", "rrr_vision.calibrate_node", "--ros-args", "-p",
                                           f"arm_namespace:={self.link.namespace}"])
 
     def _calibration_closed(self, code, _status):
-        self.calib_btn.setEnabled(True)
         self.alarms.log("SYSTEM", "Camera calibration closed" if code == 0 else
                         f"Camera calibration ended with an error ({code}), see the terminal")
 
-    def _open_pick(self):
-        self.pick.show()
-        self.pick.raise_()
-        self.pick.activateWindow()
+    @staticmethod
+    def _open(window):
+        window.show()
+        window.raise_()
+        window.activateWindow()
 
-    def _on_pick_running(self, running: bool):
+    def _on_sequence_running(self, running: bool):
         self.control.release_all()
-        self.control.setEnabled(not running)    # no jogging into a running pick; E-STOP and Esc work
-        self.calib_btn.setEnabled(not running and self.calib.state() == QProcess.NotRunning)
+        self.control.setEnabled(not running)    # no jogging into a running sequence; E-STOP and Esc work
+        # only one of pick test and calibration at a time
+        self.pick_btn.setEnabled(not running)
+        self.calib_btn.setEnabled(not running)
+        other = self.auto if self.sender() is self.pick else self.pick
+        other.setEnabled(not running)
 
     # ---------------------------------------------------------------- safety
     def _estop(self):
@@ -252,6 +261,7 @@ class MainWindow(QMainWindow):
         if self.link.estop():
             self.alarms.log("OPERATOR", "E-STOP pressed")
         self.pick.abort("E-STOP")
+        self.auto.abort("E-STOP")
 
     def _reset(self):
         if self.link.reset():
@@ -262,6 +272,7 @@ class MainWindow(QMainWindow):
         if self.link.stop():
             self.alarms.log("OPERATOR", "STOP (Esc)")
         self.pick.abort("stopped by you")
+        self.auto.abort("stopped by you")
 
     def _on_app_state(self, state):
         if state != Qt.ApplicationActive:
@@ -270,6 +281,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, ev):
         self.control.release_all()
         self.pick.close()
+        self.auto.close()
         if self.calib.state() != QProcess.NotRunning:
             self.calib.terminate()
             self.calib.waitForFinished(2000)

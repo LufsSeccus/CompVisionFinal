@@ -14,7 +14,7 @@ import math
 import time
 
 from geometry_msgs.msg import PointStamped
-from PyQt5.QtCore import QObject, QTimer, pyqtSignal
+from PyQt5.QtCore import QObject, QSettings, QTimer, pyqtSignal
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from sensor_msgs.msg import JointState
@@ -38,6 +38,7 @@ class ArmLink(QObject):
     command_sent = pyqtSignal(str)
     graph_changed = pyqtSignal(list)         # node names found under the namespace
     controllers_changed = pyqtSignal(int)    # number of publishers on <ns>/status
+    close_angle_changed = pyqtSignal(float)  # gripper angle used for CLOSE
 
     def __init__(self, node: Node, namespace: str = C.ARM_NAMESPACE, parent=None):
         super().__init__(parent)
@@ -51,6 +52,13 @@ class ArmLink(QObject):
         self.last: P.Telemetry | None = None
         self._nodes: list[str] = []
         self._n_ctrl = -1
+        # chosen in the HMI and kept between runs
+        self._settings = QSettings("rrr_arm", "hmi")
+        try:
+            self.grip_z = float(self._settings.value("grip_z", C.GRIP_Z))
+        except (TypeError, ValueError):
+            self.grip_z = C.GRIP_Z
+        self.close_angle = self._valid_close(self._settings.value("grip_close", C.GRIP_CLOSED))
 
         self._hb = QTimer(self, interval=C.HEARTBEAT_MS, timeout=self._heartbeat)
         self._watch = QTimer(self, interval=200, timeout=self._check_timeout)
@@ -79,6 +87,26 @@ class ArmLink(QObject):
 
     def _topic(self, name: str) -> str:
         return f"/{self._ns}/{name}"
+
+    # ------------------------------------------------------------ gripper setting
+    @staticmethod
+    def _valid_close(angle) -> float:
+        try:
+            angle = float(angle)
+        except (TypeError, ValueError):
+            return C.GRIP_CLOSED
+        return min(max(angle, C.GRIP_LIMITS[0]), C.GRIP_CLOSE_MAX)
+
+    def set_grip_z(self, z: float):
+        self.grip_z = z
+        self._settings.setValue("grip_z", z)
+
+    def set_close_angle(self, angle: float):
+        angle = self._valid_close(angle)
+        if angle != self.close_angle:
+            self.close_angle = angle
+            self._settings.setValue("grip_close", angle)
+            self.close_angle_changed.emit(angle)
 
     # ------------------------------------------------------------ (re)wiring
     def set_namespace(self, ns: str):
@@ -175,7 +203,7 @@ class ArmLink(QObject):
     def jog(self, dx, dy, dz):            return self.send(P.cmd_jog(dx, dy, dz), log=False)
     def grip(self, angle):                return self.send(P.cmd_grip(angle))
     def grip_open(self):                  return self.grip(C.GRIP_OPEN)
-    def grip_close(self):                 return self.grip(C.GRIP_CLOSED)
+    def grip_close(self):                 return self.grip(self.close_angle)
     def set_speed(self, v):               return self.send(P.cmd_speed(v))
     def home(self):                       return self.send(P.cmd_home())
     def stop(self):                       return self.send(P.cmd_stop(), force=True)

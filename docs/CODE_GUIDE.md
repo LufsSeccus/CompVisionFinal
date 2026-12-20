@@ -31,6 +31,7 @@ tablet drawings + camera photos + MNIST/EMNIST -> training/ -> model.onnx -> lab
 | `ServoDriver` | Joint angle -> servo angle -> 50 Hz PWM pulse |
 | `CommandParser` | Reads text commands such as `MOVE 120 30 60`, `JOINT 0 30 60`, `GRIP CLOSE` |
 | `RosInterface` | The ESP32's ROS 2 node (micro-ROS): receives commands, publishes joints, tip position and status |
+| `MicroRosClock.cpp` | Correct clock for the prebuilt micro-ROS library, which misreads the new time format |
 | `AgentSearch.hpp` | Finds the PC on a phone hotspot, where addresses change |
 | `Mailbox` | Passes commands and status safely between the two processor cores |
 | `Telemetry` | Builds the JSON status and command replies |
@@ -55,6 +56,7 @@ tablet drawings + camera photos + MNIST/EMNIST -> training/ -> model.onnx -> lab
 | `arm_sim_node.py` | Simulated arm with the same topics as the ESP32, for testing without hardware |
 | `widgets/control_panel.py` | Manual control: targets, typed joint angles, jog, gripper, speed, HOME, STOP |
 | `pick_sequence.py`, `widgets/pick_dialog.py` | Pick test: the steps and their checks; the window that runs them |
+| `auto_calibration.py`, `widgets/calib_dialog.py` | Automatic camera calibration: the plan of moves; the window with picture, points and result |
 | `widgets/process_panel.py` | Live values: position, joints, servos, gripper, Wi-Fi signal |
 | `widgets/workspace_view.py` | Drawing of the arm from above and from the side |
 | `widgets/camera_view.py` | Camera picture |

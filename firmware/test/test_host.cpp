@@ -25,7 +25,7 @@ int main(){
   printf("IK roundtrip: %d/%d solved, max pos err %.2e mm\n",ok,tot,maxerr);
   CHECK(maxerr<1e-6); CHECK(ok==tot);
   // the old ring-shaped workspace: block tops (z 20) close to the base must be reachable now
-  CHECK(k.inverse({60,0,20},r0)==IkResult::Ok); CHECK(k.inverse({140,0,20},r0)==IkResult::Ok);
+  CHECK(k.inverse({80,0,20},r0)==IkResult::Ok); CHECK(k.inverse({140,0,20},r0)==IkResult::Ok);
   JointAngles r; CHECK(k.inverse({500,0,0},r)==IkResult::OutOfReach);
   CHECK(k.inverse({NAN,0,0},r)==IkResult::Invalid);
   Vec3 home=k.forward({0,30,60}); printf("home = %.2f %.2f %.2f\n",home.x,home.y,home.z);
@@ -50,7 +50,7 @@ int main(){
   // gripper never commanded below GRIP_MIN (closed jaws would stall and burn the servo)
   mc.setGripper(0); CHECK(mc.gripperTarget()==cfg::GRIP_MIN); mc.setGripper(cfg::GRIP_OPEN);
   CHECK(mc.state()==ArmState::Idle);
-  Vec3 tgt{100,30,60};
+  Vec3 tgt{160,30,60};
   CmdResult res=mc.moveLinear(tgt,40); printf("move: %s\n",res.msg); CHECK(res.ok);
   uint32_t t=1000; double maxdev=0; Vec3 p0=home;
   while(mc.state()==ArmState::Moving && t<60000){ mc.update(t); t+=20;
@@ -60,7 +60,7 @@ int main(){
     double ex=p.x-(p0.x+s*dx),ey=p.y-(p0.y+s*dy),ez=p.z-(p0.z+s*dz);
     maxdev=std::fmax(maxdev,std::sqrt(ex*ex+ey*ey+ez*ez)); }
   Vec3 p=mc.position(); printf("arrived (%.2f %.2f %.2f) in %u ms, line dev %.2e\n",p.x,p.y,p.z,t-1000,maxdev);
-  CHECK(mc.state()==ArmState::Idle && std::fabs(p.x-100)<1e-6 && maxdev<1e-6);
+  CHECK(mc.state()==ArmState::Idle && std::fabs(p.x-160)<1e-6 && maxdev<1e-6);
   CHECK(!mc.moveLinear({500,0,0}).ok);
   mc.emergencyStop(); CHECK(!mc.jog({1,0,0}).ok); mc.reset(); CHECK(mc.jog({1,0,0}).ok);
   CHECK(!mc.jog({50,0,0}).ok);

@@ -15,6 +15,9 @@ const W = 1280, H = 720;
 const MAX_FPS = Math.min(30, Math.max(1, Number(new URLSearchParams(location.search).get('fps')) || 20));
 const v = document.getElementById('v'), msg = document.getElementById('msg'), go = document.getElementById('go');
 const canvas = document.createElement('canvas'), g = canvas.getContext('2d');
+// Picture quality follows the network: smaller pictures when it is slow, better when there is room
+const Q_MIN = 0.5, Q_MAX = 0.85, FPS_WANTED = Math.min(8, MAX_FPS * 0.8);
+let quality = 0.75;
 let stream = null, running = false, lock = null;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -29,28 +32,32 @@ async function openCamera() {
   await v.play();
 }
 async function loop() {
-  let count = 0, since = performance.now();
+  let count = 0, since = performance.now(), bytes = 0, sending = 0;
   while (running) {
     const t = performance.now();
     if (document.hidden || !v.videoWidth) { await sleep(200); continue; }
     canvas.width = v.videoWidth; canvas.height = v.videoHeight;
     g.drawImage(v, 0, 0);
-    const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.9));
+    const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', quality));
+    const sent = performance.now();
     try {
       const a = new AbortController(), timer = setTimeout(() => a.abort(), 4000);
       const r = await fetch('/frame' + location.search, {method: 'POST', body: blob, signal: a.signal});
       clearTimeout(timer);
       if (!r.ok) throw new Error(await r.text());
-      count++;
+      count++; bytes += blob.size; sending += performance.now() - sent;
     } catch (e) {
       msg.textContent = 'PC not answering, trying again…';
-      await sleep(1000); count = 0; since = performance.now(); continue;
+      await sleep(1000); count = bytes = sending = 0; since = performance.now(); continue;
     }
     if (t - since > 1000) {
+      const fps = count * 1000 / (t - since);
+      if (fps < FPS_WANTED && sending / count > 60) quality = Math.max(Q_MIN, quality - 0.1);
+      else if (sending / count < 40) quality = Math.min(Q_MAX, quality + 0.05);
       msg.textContent = canvas.height > canvas.width ? 'Turn the phone sideways (landscape)'
-        : `Sending ${canvas.width}×${canvas.height}, ${(count * 1000 / (t - since)).toFixed(0)} fps`
+        : `${fps.toFixed(0)} fps, ${(bytes / count / 1024).toFixed(0)} KB, ${(sending / count).toFixed(0)} ms each`
           + (lock ? '' : ' · set Auto-Lock to Never');
-      count = 0; since = t;
+      count = bytes = sending = 0; since = t;
     }
     await sleep(Math.max(0, 1000 / MAX_FPS - (performance.now() - t)));
   }

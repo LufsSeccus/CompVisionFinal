@@ -28,7 +28,11 @@ public:
     // or "auto" to look for the agent on the network (AgentSearch.hpp).
     void begin(Mailbox& mailbox, const char* agent_ip, uint16_t agent_port);
 
+    // Keeps the radio free for a firmware update; the agent sees the arm as gone meanwhile.
+    void pause(bool on) { paused_ = on; }
+
 private:
+    volatile bool paused_ = false;
     static void taskEntry(void* arg);
     void run();
 };

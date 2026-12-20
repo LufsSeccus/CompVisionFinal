@@ -61,7 +61,7 @@ class CaptureNode(Node):
         self.declare_parameter("writer", "anon")
         self.declare_parameter("model", str(DEFAULT_MODEL))
         self.declare_parameter("rotations", 16)
-        self.declare_parameter("side_px", 85.0)
+        self.declare_parameter("side_px", 100.0)
         self.declare_parameter("input_topic", "/camera/image_full/compressed")
         self.declare_parameter("scale", 0.75)
         gp = lambda n: self.get_parameter(n).value

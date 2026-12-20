@@ -54,9 +54,13 @@ class PickDialog(QDialog):
         v.addWidget(self.table, 2)
 
         opts = QGridLayout()
-        self.grip_z = self._spin(5, 40, 10, " mm")
-        self.grip_close = self._spin(C.GRIP_LIMITS[0], C.GRIP_OPEN - 5, C.GRIP_CLOSED, "°")
-        opts.addWidget(caption("GRIP HEIGHT ABOVE TABLE"), 0, 0)
+        self.grip_z = self._spin(C.LOWEST_Z, 40, link.grip_z, " mm")
+        self.grip_z.valueChanged.connect(link.set_grip_z)         # remembered
+        self.grip_close = self._spin(C.GRIP_LIMITS[0], C.GRIP_CLOSE_MAX, link.close_angle, "°")
+        # the same setting as SAVE AS CLOSE in the main window
+        self.grip_close.valueChanged.connect(link.set_close_angle)
+        link.close_angle_changed.connect(self.grip_close.setValue)
+        opts.addWidget(caption("PICKUP HEIGHT (h)"), 0, 0)
         opts.addWidget(self.grip_z, 0, 1)
         opts.addWidget(caption("CLOSE THE GRIPPER TO"), 0, 2)
         opts.addWidget(self.grip_close, 0, 3)
@@ -212,7 +216,8 @@ class PickDialog(QDialog):
         self._mark(self.next, "▶")
         self._say(f"Step {self.next + 1} of {len(self.steps)}: {s.text}")
         self.watch = S.StepWatch(s)
-        sent = self.link.grip(s.grip) if s.tip is None else self.link.move(*s.tip, S.SPEED)
+        sent = (self.link.grip(s.grip) if s.tip is None else
+                self.link.move(*s.tip, S.SPEED) if s.straight else self.link.movej(*s.tip))
         if not sent:
             self.abort("no connection to the arm")
         self._buttons()

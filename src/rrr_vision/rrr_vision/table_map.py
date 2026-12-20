@@ -20,8 +20,9 @@ import yaml
 
 # Arm geometry the calibration's mm refer to (firmware Config.hpp): table -> shoulder,
 # upper arm, elbow -> jaw tips along the forearm, jaws on top of it. Positions recorded with other numbers are in another frame.
-ARM_D1, ARM_A2, ARM_A3, ARM_RISE = 78.5, 75.0, 131.0, 10.0
-ARM_MODEL = f"d{ARM_D1:g}-a{ARM_A2:g}-a{ARM_A3:g}-top{ARM_RISE:g}"
+ARM_D1, ARM_A2, ARM_A3, ARM_RISE = 82.0, 75.0, 131.0, 20.0
+ARM_ZERO = "92/-19/180"       # servo offsets J1/J2/J3: changing one moves every position too
+ARM_MODEL = f"d{ARM_D1:g}-a{ARM_A2:g}-a{ARM_A3:g}-top{ARM_RISE:g}-zero{ARM_ZERO}"
 
 
 def reach_at(z_mm: float) -> float:

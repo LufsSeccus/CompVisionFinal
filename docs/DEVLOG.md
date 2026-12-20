@@ -13,14 +13,31 @@ Background notes for the report are at the end.
   closed form: elbow to tips is a straight link of sqrt(131² + 10²) = 131.4 mm, turned
   atan(10/131) = 4.4° up from the forearm. Reach: r 57–197 mm at block height (z 20), 93–205 mm at
   travel height (z 60).
-- **Open: pose at HOME.** The firmware on the arm (flashed 12-17 13:54) commands J2 30°, J3 60°:
-  tips at 40 + 38.5 + 75 cos 30° + 10 = 153.5 mm. Observed after power-on: upper arm about 60° from
-  vertical, last link about level, tips at ~130 mm, which fits J2 60°, J3 30° (126 mm). That means
-  both servo horns are ~30° off. But the points recorded on 12-17 rule out such an offset at that
-  time (tips would have been below the table). Test first: `JOINT 0 0 0` must point both links
-  straight up. If the upper arm leans 30° forward instead, set J2_OFFSET −30 and J3_OFFSET 150.
-- **Grip height.** Tips at z = 10 mm, the centre of the 20 mm cube (`pick_test` `grip_z`). The
-  fingers are not vertical there (no wrist): 17° from vertical at r 100 mm, 39° at r 160 mm.
+- **Shoulder horn 30° off.** `JOINT 0 0 0` showed the upper arm leaning 30° from vertical with the last
+  link in line. Remounted the J2 horn; correcting it in code would have limited picks to 139–194 mm from
+  the base instead of 93–194 mm. The last link was first misread as bent 30° at the elbow and J3_OFFSET
+  changed to 150 (2.1.4): J3 was then 30° off, so it went back to 180 (2.1.5). The points recorded on
+  12-17 do not fit a 30° error, so the horn may have slipped since: keep its screw tight.
+- **Both horns remounted, rest corrected in code (2.1.6).** A side photo at servo 2 = 0, servo 3 = 180 shows
+  the upper arm 20.1° and the last link 22.5° from vertical in the picture; allowing for a camera looking
+  down 10–30°, about 19° ± 2° and an elbow straight within 2–3°. J2_OFFSET −19. Without it a pick at
+  130 mm would have gone 30 mm below the table. J2 now starts at 19°, so the pick test travels at 45 mm
+  instead of 60 and reaches 105–194 mm from the base.
+- **Gripper close angle** is now set in the HMI (SAVE AS CLOSE), used by CLOSE and the pick test, and kept
+  between runs. Neither 60° nor 50° gripped a block, so the lower limit is 0° (2.1.8): the firmware no
+  longer protects the gripper servo from stalling.
+- **Remeasured (2.1.9):** base to shoulder 42 mm (table to shoulder 82), jaws 20 mm on top of the last link.
+  J1 pointed 2° to its right at 0 (photo from above, corrected for perspective): J1_OFFSET 92. HOME now
+  predicts the tips at 167 mm above the table.
+- **Grip height.** Should be z = 10 mm, the centre of the 20 mm cube; on the arm the jaws are there at a
+  reading of about −10 mm (tried with 2.1.10; −2 was too high). Adjustable and remembered in the pick test.
+  The remaining ~20 mm are probably angle errors, so they may change with distance.
+- **J1 was mirrored** (2.1.10): the calibration points show the arm going right when it reported left, so
+  J1_DIR is +1, not −1. A first correction with the wrong sign (2.1.9) had doubled the 2° error. Picks were
+  not affected, as the calibration absorbs a mirrored axis, but the jog labels and the jaw angle were wrong.
+- **First approach by joint move.** A straight line from HOME to the spot above a block left the shoulder's
+  range for 155 of 273 block positions and would have ended in a fault; the pick test now turns the
+  joints there directly and moves straight only down and up.
 - Calibrations now store the arm geometry; `label_node` refuses one made with other lengths.
 - **Coarse servos.** The servos ignore very small moves, so the 1 and 0.5 mm steps are gone: jog
   steps are 5 mm / 5° and 10 mm / 10°. Joint angles can be typed (5° arrows, MOVE JOINTS); the
@@ -38,9 +55,38 @@ Background notes for the report are at the end.
 - **Phone as hotspot and camera (the chosen setup).** Laptop and arm join the iPhone's hotspot, so the
   laptop keeps its internet and the pictures do not pass through the ESP32. The hotspot's addresses
   change, so with `AGENT_IP "auto"` the arm asks each of its 13 addresses until the agent answers.
+- **First run on the hotspot (evening).** The arm joined (172.20.10.2). The phone stream managed only
+  0.8 fps: the phone is camera and 2.4 GHz access point at once, where the earlier run used the
+  home router's 5 GHz. Every gap over 2 s also counted as a lost stream and cost a reconnect. Now 6 s,
+  and the page lowers the JPEG quality on a slow network. To try: the laptop on the iPhone by cable.
+- **HMI connection kept dropping; the firmware was at fault.** (1) Each agent connection took one of the
+  micro-ROS library's 3 init-option slots and never freed it, so the arm could not connect again after
+  about three: now freed. (2) /status came at 1 Hz instead of 20:
+  the arm's own timing report showed the receive call waiting up to 1 s instead of 1 ms. Cause: the
+  prebuilt micro-ROS library (GCC 8.4) assumes a 4-byte time_t, ESP32 core 3.x has 8, so the library's
+  clock only showed whole seconds. `MicroRosClock.cpp` gives it a correct clock (2.1.3). The network
+  itself was fine (10-20 ms ping); reconnecting worked 5 of 5 times with 2.1.2.
+- **First update over Wi-Fi failed** at ~90 % (timeout), then the arm left the network. The ROS task now
+  pauses during an update to keep the radio free.
+- **Commands typed over USB** stopped after 1.5 s: the host watchdog expects the HMI's heartbeat, then
+  latches HOST_TIMEOUT and refuses moves until RESET. It no longer applies to USB commands (2.1.1).
 - **One launch file, HMI buttons.** `system.launch.py` starts agent, camera, label reading and HMI.
   Calibration and pick test are HMI buttons; the pick test window replaces the terminal tool.
   `label_node` loads a new calibration by itself. Tested with the simulated arm and a simulated phone.
+- **Labels missed on the desk mat.** On a dark mat with printed white text only 1 of 5 labels was found:
+  the paper limits came from the whole picture's colours (made for a plain wooden table) and the text
+  touched the labels. The finder now tries nine limits on a half-size picture, removes thin print, and
+  compares each candidate with what is directly around it: 5 of 5, ~45 ms. Expected label size 100 px
+  (60–150 accepted). The phone's sharper picture also showed the notebook ruling as ink; printed lines are
+  now recognised by running straight across the whole label. On that picture 2, A and C then read
+  correctly (89–100 %), two 4s as 4 but unsure (~55 %). Saved photos unchanged: 86 of 102 right (most of
+  them were used to train v2, so this only shows nothing got worse).
+- **Automatic calibration.** The calibration by hand had 4 points at similar distances and 13 mm left-out error.
+  Now the arm carries one labelled block to 9 points (115/145/175 mm, −25/0/+25°). At each it puts the block
+  down, turns 65° aside, the camera measures the label (4 steady readings), and the arm fetches the block
+  again. The user hands over the block and confirms the grip before anything moves; at least 6 points are
+  needed. Rehearsed with a simulated arm and camera (1.5 mm placing error): 9 points in 3 min, 2.8 mm
+  left-out error; E-STOP saves nothing. Not yet run on the arm.
 - **Next:** `JOINT 0 0 0` check, flash, calibrate with the phone camera, pick test; more camera
   photos from several writers for CNN v3; then the sorting node.
 

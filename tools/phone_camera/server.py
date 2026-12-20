@@ -32,7 +32,7 @@ from aiohttp import web
 WEB = Path(__file__).parent / "web"
 STATE = Path.home() / ".ros" / "rrr_vision" / "phone_camera"
 MAX_JPEG = 4 * 1024 * 1024
-STALE_S = 2.0               # no picture for this long: end /video, so camera_node reconnects
+STALE_S = 6.0               # no picture for this long: end /video, so camera_node reconnects
 
 
 def lan_ip() -> str:

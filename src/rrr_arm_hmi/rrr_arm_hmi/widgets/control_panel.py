@@ -197,9 +197,16 @@ class ControlPanel(QGroupBox):
         gr.addWidget(self.grip_slider, 2, 0, 1, 2)
         gr.addWidget(self.grip_val, 2, 2)
         gr.addWidget(self.grip_set, 2, 3)
+        self.grip_save = QPushButton("SAVE AS CLOSE")
+        self.grip_save.setToolTip("Use the slider's angle for CLOSE and for the pick test from now on")
+        gr.addWidget(self.grip_save, 1, 2, 1, 2)
         outer.addLayout(gr)
+        self.grip_save.clicked.connect(self._save_close)
+        self.link.close_angle_changed.connect(self._show_close)
+        self._show_close(self.link.close_angle)
         self.open_btn.clicked.connect(lambda: self._send_logged("Gripper OPEN", self.link.grip_open))
-        self.close_btn.clicked.connect(lambda: self._send_logged("Gripper CLOSE", self.link.grip_close))
+        self.close_btn.clicked.connect(lambda: self._send_logged(
+            f"Gripper CLOSE {self.link.close_angle:.0f}°", self.link.grip_close))
         self.grip_slider.valueChanged.connect(lambda v: self.grip_val.setText(f"{v}°"))
         self.grip_set.clicked.connect(lambda: self._send_logged(
             f"Gripper SET {self.grip_slider.value()}°", lambda: self.link.grip(self.grip_slider.value())))
@@ -229,7 +236,7 @@ class ControlPanel(QGroupBox):
 
         self._motion_widgets = [*self.joint_spins, self.joint_btn, self.tx, self.ty, self.tz, self.copy_btn, self.lin_btn, self.ptp_btn,
                                 *self.jog_btns, *self.jog_mode_btns, *self.jog_frame_btns, self.open_btn, self.close_btn, self.grip_slider,
-                                self.grip_set, self.speed, self.speed_set, self.home_btn]
+                                self.grip_set, self.grip_save, self.speed, self.speed_set, self.home_btn]
         self._check_target()
         self._check_joints()
         self.set_interlock(False, "UNKNOWN")
@@ -291,10 +298,10 @@ class ControlPanel(QGroupBox):
             sp.setValue(v)
 
     def _check_joints(self):
-        """Where the typed angles put the jaw tips; refuse poses below the table."""
+        """Where the typed angles put the jaw tips; refuse poses far below the table."""
         x, y, z = K.forward(K.Joints(*(sp.value() for sp in self.joint_spins)))
         r = math.hypot(x, y)
-        low = z < 0
+        low = z < C.LOWEST_Z
         self.joint_lbl.setText(f"✖ Tip would be {-z:.0f} mm below the table" if low else
                                f"✔ Tip goes to r {r:.0f}  h {z:.0f} mm")
         self.joint_lbl.setStyleSheet(f"color: {T.TEXT if low else T.TEXT_DIM};"
@@ -338,6 +345,13 @@ class ControlPanel(QGroupBox):
             return
         fn = (lambda: self.link.move(x, y, z)) if linear else (lambda: self.link.movej(x, y, z))
         self._send_logged(f"MOVE {kind} -> ({x:.1f}, {y:.1f}, {z:.1f})", fn)
+
+    def _save_close(self):
+        self.link.set_close_angle(self.grip_slider.value())
+        self.alarms.log("OPERATOR", f"Gripper CLOSE is now {self.link.close_angle:.0f}°")
+
+    def _show_close(self, angle: float):
+        self.close_btn.setText(f"CLOSE  {angle:.0f}°")
 
     def _home(self):
         if self._confirm("Confirm motion", "Move the arm to the HOME pose?\n\nWorkspace clear?"):

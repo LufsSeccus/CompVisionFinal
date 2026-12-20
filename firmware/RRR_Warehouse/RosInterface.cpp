@@ -53,6 +53,17 @@ double g_joint_pos[4];
 
 bool g_time_synced = false;
 bool g_search = false;            // AGENT_IP "auto"
+uint32_t g_last_rx = 0;           // last message from the PC (the HMI sends PING twice a second)
+
+// Longest ping / receive / publish in the last second (ms), sent along in /status as "ms".
+struct Timing { uint32_t ping = 0, spin = 0, publish = 0; };
+Timing   g_worst, g_shown;
+uint32_t g_timing_since = 0;
+
+void keepMax(uint32_t& worst, uint32_t started) {
+    const uint32_t ms = millis() - started;
+    if (ms > worst) worst = ms;
+}
 
 uint32_t toNumber(const IPAddress& ip) {
     return (uint32_t)ip[0] << 24 | (uint32_t)ip[1] << 16 | (uint32_t)ip[2] << 8 | ip[3];
@@ -118,11 +129,13 @@ void stamp(builtin_interfaces__msg__Time& t) {
 // ---- subscription callbacks: only forward into the mailbox ----
 void onCommand(const void* msgin) {
     const auto* m = static_cast<const std_msgs__msg__String*>(msgin);
+    g_last_rx = millis();
     if (m->data.data && m->data.size) g_mb->pushCommand(m->data.data);
 }
 
 void onGoal(const void* msgin) {
     const auto* m = static_cast<const geometry_msgs__msg__Point*>(msgin);
+    g_last_rx = millis();
     char line[Mailbox::kLineLen];
     snprintf(line, sizeof(line), "MOVE %.2f %.2f %.2f", m->x * 1000.0, m->y * 1000.0, m->z * 1000.0);
     g_mb->pushCommand(line);
@@ -133,10 +146,22 @@ void onGoal(const void* msgin) {
 bool createEntities() {
     g_alloc = rcl_get_default_allocator();
 
+    // start from empty handles, so destroyEntities() is safe after a partly failed attempt
+    memset(&g_support, 0, sizeof(g_support));
+    g_node = rcl_get_zero_initialized_node();
+    g_exec = rclc_executor_get_zero_initialized_executor();
+    g_pub_joints = g_pub_tcp = g_pub_status = g_pub_result = rcl_get_zero_initialized_publisher();
+    g_sub_cmd = g_sub_goal = rcl_get_zero_initialized_subscription();
+
+    // The library has only 3 slots for these options and the support object keeps its own copy:
+    // give ours back every time, or the third reconnect and all later ones fail.
     rcl_init_options_t opts = rcl_get_zero_initialized_init_options();
     RC(rcl_init_options_init(&opts, g_alloc));
-    RC(rcl_init_options_set_domain_id(&opts, cfg::ROS_DOMAIN_ID));
-    RC(rclc_support_init_with_options(&g_support, 0, nullptr, &opts, &g_alloc));
+    rcl_ret_t started = rcl_init_options_set_domain_id(&opts, cfg::ROS_DOMAIN_ID);
+    if (started == RCL_RET_OK)
+        started = rclc_support_init_with_options(&g_support, 0, nullptr, &opts, &g_alloc);
+    ignore(rcl_init_options_fini(&opts));
+    RC(started);
     RC(rclc_node_init_default(&g_node, cfg::ROS_NODE_NAME, cfg::ROS_NAMESPACE, &g_support));
 
     RC(rclc_publisher_init_best_effort(&g_pub_joints, &g_node,
@@ -153,7 +178,6 @@ bool createEntities() {
     RC(rclc_subscription_init_default(&g_sub_goal, &g_node,
         ROSIDL_GET_MSG_TYPE_SUPPORT(geometry_msgs, msg, Point), "goal_pose"));
 
-    g_exec = rclc_executor_get_zero_initialized_executor();
     RC(rclc_executor_init(&g_exec, &g_support.context, 2, &g_alloc));
     RC(rclc_executor_add_subscription(&g_exec, &g_sub_cmd, &g_cmd_msg, &onCommand, ON_NEW_DATA));
     RC(rclc_executor_add_subscription(&g_exec, &g_sub_goal, &g_goal_msg, &onGoal, ON_NEW_DATA));
@@ -166,7 +190,7 @@ bool createEntities() {
 
 void destroyEntities() {
     rmw_context_t* ctx = rcl_context_get_rmw_context(&g_support.context);
-    (void)rmw_uros_set_context_entity_destroy_session_timeout(ctx, 0);
+    if (ctx) (void)rmw_uros_set_context_entity_destroy_session_timeout(ctx, 0);
 
     ignore(rcl_subscription_fini(&g_sub_cmd, &g_node));
     ignore(rcl_subscription_fini(&g_sub_goal, &g_node));
@@ -196,8 +220,12 @@ void publishTelemetry() {
     g_tcp_msg.point.z = s.pos.z / 1000.0;
     ignore(rcl_publish(&g_pub_tcp, &g_tcp_msg, nullptr));
 
-    const int n = telemetry::buildStatus(g_status_buf, sizeof(g_status_buf), s);
-    g_status_msg.data.size = (n > 0 && (size_t)n < sizeof(g_status_buf)) ? n : strlen(g_status_buf);
+    telemetry::buildStatus(g_status_buf, sizeof(g_status_buf), s);
+    size_t len = strlen(g_status_buf);
+    if (len > 1 && g_status_buf[len - 1] == '}' && len + 40 < sizeof(g_status_buf))
+        len += snprintf(g_status_buf + len - 1, 40, ",\"ms\":[%u,%u,%u]}", (unsigned)g_shown.ping,
+                        (unsigned)g_shown.spin, (unsigned)g_shown.publish) - 1;
+    g_status_msg.data.size = len;
     ignore(rcl_publish(&g_pub_status, &g_status_msg, nullptr));
 }
 
@@ -236,6 +264,10 @@ void RosInterface::run() {
     uint32_t last_ping = 0, last_pub = 0;
 
     for (;;) {
+        if (paused_) {
+            vTaskDelay(pdMS_TO_TICKS(50));
+            continue;
+        }
         const uint32_t now = millis();
         switch (st) {
             case AgentState::Waiting:
@@ -249,6 +281,7 @@ void RosInterface::run() {
             case AgentState::Available:
                 if (createEntities()) {
                     st = AgentState::Connected;
+                    g_last_rx = last_ping = millis();
                     g_mb->setAgentConnected(true);
                 } else {
                     destroyEntities();
@@ -257,19 +290,35 @@ void RosInterface::run() {
                 break;
 
             case AgentState::Connected:
-                if (now - last_ping >= cfg::AGENT_PING_PERIOD_MS) {
-                    last_ping = now;
-                    if (rmw_uros_ping_agent(50, 2) != RMW_RET_OK) {
+                // a message from the PC proves the link just as well as a ping
+                if (now - last_ping >= cfg::AGENT_PING_PERIOD_MS && now - g_last_rx >= cfg::AGENT_QUIET_MS) {
+                    const bool alive = rmw_uros_ping_agent(100, 3) == RMW_RET_OK;
+                    keepMax(g_worst.ping, now);
+                    last_ping = millis();
+                    if (!alive) {
                         st = AgentState::Disconnected;
                         break;
                     }
                 }
-                rclc_executor_spin_some(&g_exec, RCL_MS_TO_NS(1));
-                if (now - last_pub >= cfg::ROS_PUBLISH_PERIOD_MS) {
-                    last_pub = now;
+                {
+                    const uint32_t t = millis();
+                    rclc_executor_spin_some(&g_exec, RCL_MS_TO_NS(1));
+                    keepMax(g_worst.spin, t);
+                }
+                if (millis() - last_pub >= cfg::ROS_PUBLISH_PERIOD_MS) {
+                    last_pub = millis();
                     publishTelemetry();
+                    keepMax(g_worst.publish, last_pub);
                 }
                 publishAcks();
+                if (millis() - g_timing_since >= 1000) {
+                    g_timing_since = millis();
+                    g_shown = g_worst;
+                    g_worst = Timing();
+                    if (g_shown.ping + g_shown.spin + g_shown.publish > 300)
+                        Serial.printf("[ROS] slow: ping %u, receive %u, publish %u ms\n", (unsigned)g_shown.ping,
+                                      (unsigned)g_shown.spin, (unsigned)g_shown.publish);
+                }
                 break;
 
             case AgentState::Disconnected:

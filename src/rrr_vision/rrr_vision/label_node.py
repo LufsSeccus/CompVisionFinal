@@ -6,7 +6,7 @@
 Subscribes  /camera/image_full/compressed   full-size JPEG frames from camera_node
 Publishes   /vision/labels            std_msgs/String, JSON list, one entry per label:
                 {"label": "A", "confidence": 0.97, "top": [["A", 0.97], ...],
-                 "u": 633.1, "v": 236.4,              # px in the full frame
+                 "frame": [1280, 720], "u": 633.1, "v": 236.4,   # px in the full frame
                  "x_mm": 81.2, "y_mm": -4.5,          # arm base frame (null without calibration)
                  "angle": 6.0,                       # deg, rectangle in the image
                  "angle_arm": 12.0,                  # deg mod 90, block edge in the arm frame
@@ -19,8 +19,8 @@ Parameters
   rotations       read each label at this many angles and average (default 16, 1 = off)
   calibration     table map from calibrate_node (default ~/.ros/rrr_vision/calibration.yaml),
                   for x/y in mm
-  side_px         expected label side in full-frame pixels (default 85: the 20 mm labels
-                  measured 72-91 px with the camera at its current height)
+  side_px         expected label side in full-frame pixels (default 100; 60 to 150 px are
+                  accepted: 72-91 px with the webcam, 77-132 px with the phone)
   side_from_calibration   derive side_px from label_mm and the calibration's scale instead
                   (default false: needs a good calibration)
   label_mm        label side in mm (default 20)
@@ -69,7 +69,7 @@ class LabelNode(Node):
         self.declare_parameter("rotations", 16)
         self.declare_parameter("calibration", str(DEFAULT_PATH))
         self.declare_parameter("label_mm", 20.0)
-        self.declare_parameter("side_px", 85.0)
+        self.declare_parameter("side_px", 100.0)
         self.declare_parameter("side_from_calibration", False)
         self.declare_parameter("min_confidence", 0.8)
         self.declare_parameter("input_topic", "/camera/image_full/compressed")
@@ -155,7 +155,7 @@ class LabelNode(Node):
                 e = c0[2] - c0[1]
                 ang_arm = float(np.degrees(np.arctan2(e[1], e[0])) % 90.0)
             out.append({**(rd or {"label": None, "confidence": 0.0, "top": []}),
-                        "u": round(lbl.center[0], 1), "v": round(lbl.center[1], 1),
+                        "frame": [w, h], "u": round(lbl.center[0], 1), "v": round(lbl.center[1], 1),
                         "x_mm": None if xy[0] is None else round(float(xy[0]), 1),
                         "y_mm": None if xy[1] is None else round(float(xy[1]), 1),
                         "angle": round(lbl.angle, 1),

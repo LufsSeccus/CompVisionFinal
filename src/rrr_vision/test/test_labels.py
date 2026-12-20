@@ -77,3 +77,24 @@ def test_rotation_averaging_matches_plain_read_for_one():
     one, many = Cnn(model, 1), Cnn(model, 16)
     assert np.allclose(one.probabilities([img]).sum(), 1, atol=1e-5)
     assert np.allclose(many.probabilities([img, img]).sum(1), 1, atol=1e-5)
+
+
+def _mat_scene():
+    """Dark desk mat with white printed lines running into a bluish, blue-ruled label."""
+    img = np.full((400, 600, 3), (55, 45, 25), np.uint8)
+    for x in range(40, 600, 60):
+        cv2.line(img, (x, 0), (x, 400), (225, 225, 225), 3)
+    lab = np.full((100, 100, 3), (215, 180, 170), np.uint8)
+    for y in (25, 60, 90):
+        cv2.line(lab, (0, y), (100, y), (205, 130, 110), 2)
+    cv2.ellipse(lab, (70, 45), (22, 26), 0, 60, 300, (110, 105, 100), 3)      # a C near the edge
+    img[150:250, 250:350] = lab
+    return img
+
+
+def test_printed_mat_and_blue_ruling():
+    labels = find_labels(_mat_scene(), side_px=100)
+    assert len(labels) == 1 and abs(labels[0].center[0] - 300) < 5 and abs(labels[0].center[1] - 200) < 5
+    g = labels[0].glyph28 > 127                      # only the C: one piece, taller than wide
+    n, _ = cv2.connectedComponents(g.astype(np.uint8))
+    assert n == 2 and 18 <= np.ptp(np.nonzero(g)[0]) <= 21

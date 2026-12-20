@@ -4,7 +4,7 @@
 #include "Config.hpp"
 #include "WifiService.hpp"
 
-void OtaService::begin(const char* password, Callback on_start, void* ctx) {
+void OtaService::begin(const char* password, Callback on_start, Callback on_fail, void* ctx) {
     if (!password || strlen(password) < 8) {
         Serial.println("[OTA] off: set OTA_PASSWORD (8+ characters) in Secrets.hpp");
         return;
@@ -17,8 +17,9 @@ void OtaService::begin(const char* password, Callback on_start, void* ctx) {
         on_start(ctx);
     });
     ArduinoOTA.onEnd([]() { Serial.println("[OTA] done, restarting"); });
-    ArduinoOTA.onError([](ota_error_t e) {
+    ArduinoOTA.onError([on_fail, ctx](ota_error_t e) {
         Serial.printf("[OTA] failed (%u): the old program keeps running\n", (unsigned)e);
+        on_fail(ctx);
     });
 }
 

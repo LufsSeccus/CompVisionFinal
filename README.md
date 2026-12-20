@@ -373,10 +373,16 @@ ros2 run rrr_vision calibrate_node        # -p output:=... (default ~/.ros/rrr_v
 ```
 
 The mm are in the arm's frame: origin on the base axis, **z = 0 at the table**. The geometry
-(platform 40 + shoulder 38.5, upper arm 75, forearm 71 + gripper 60 mm, jaws 10 mm on top
+(platform 40 + shoulder 42, upper arm 75, forearm 71 + gripper 60 mm, jaws 20 mm on top
 of the forearm line) is in `Config.hpp`,
 `rrr_arm_hmi/config.py` and `rrr_vision/table_map.py`; change all three together, reflash and
 recalibrate. `label_node` ignores a calibration made with other lengths.
+
+**Automatic (HMI button CALIBRATE CAMERA):** hand the arm one labelled block, confirm that it holds, and it
+carries the block to 9 points while the camera measures each (about 3 minutes). Keep the area in front of
+the arm and 65° to both sides clear. Save when the expected error is under 5 mm.
+
+**By hand** (button BY HAND…, or `calibrate_node`):
 
 1. Put 6–9 blocks with a small dot sticker on top, spread over the arm's reach (edges too).
 2. For each: jog the tip onto the dot centre in the HMI and press **R** (records

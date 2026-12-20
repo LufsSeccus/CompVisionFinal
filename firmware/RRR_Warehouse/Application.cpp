@@ -29,7 +29,7 @@ void Application::begin(const NetworkSettings& net) {
 
     if (net.own_network) wifi_.beginOwnNetwork(net.ssid, net.password);
     else                 wifi_.join(net.ssid, net.password);   // auto-reconnects if this times out
-    ota_.begin(net.ota_password, &Application::onUpdateStart, this);
+    ota_.begin(net.ota_password, &Application::onUpdateStart, &Application::onUpdateFailed, this);
     ros_.begin(mailbox_, net.agent_ip, cfg::AGENT_PORT);
     Serial.println("[BOOT] ready (commands also accepted on this serial port)");
 }
@@ -42,14 +42,15 @@ void Application::loop() {
     while (mailbox_.popCommand(line)) handleLine(line, Source::Ros);
     console_.poll(now);
 
-    // 2. Safety supervision: never keep moving when nobody is watching.
+    // 2. Safety supervision: never keep moving when nobody is watching. Not for commands typed
+    //    over USB: a person at the cable sends no heartbeat, and the move would stop after 1.5 s.
     const bool agent = mailbox_.agentConnected();
-    if (agent_was_connected_ && !agent && motion_.state() == ArmState::Moving) {
+    if (!moved_by_serial_ && agent_was_connected_ && !agent && motion_.state() == ArmState::Moving) {
         motion_.raiseFault(FaultCode::HostTimeout);
         Serial.println("[SAFE] micro-ROS agent lost -> stop");
     }
     agent_was_connected_ = agent;
-    if (motion_.state() == ArmState::Moving && now - last_host_rx_ms_ > cfg::HOST_WATCHDOG_MS) {
+    if (!moved_by_serial_ && motion_.state() == ArmState::Moving && now - last_host_rx_ms_ > cfg::HOST_WATCHDOG_MS) {
         motion_.raiseFault(FaultCode::HostTimeout);
         Serial.println("[SAFE] host watchdog expired -> stop");
     }
@@ -88,7 +89,10 @@ void Application::onUpdateStart(void* ctx) {
     self->motion_.emergencyStop();
     self->publishSnapshot(millis());
     delay(150);                          // let the ROS task send that state
+    self->ros_.pause(true);
 }
+
+void Application::onUpdateFailed(void* ctx) { static_cast<Application*>(ctx)->ros_.pause(false); }
 
 void Application::onSerialLine(const char* line, void* ctx) {
     static_cast<Application*>(ctx)->handleLine(line, Source::Serial);
@@ -106,6 +110,7 @@ void Application::handleLine(const char* line, Source src) {
     } else if (cmd.type == CmdType::Ping) {
         return;                                   // heartbeat only, no ack
     } else {
+        moved_by_serial_ = src == Source::Serial;
         const CmdResult r = execute(cmd);
         telemetry::buildAck(buf, sizeof(buf), CommandParser::name(cmd.type), r);
     }
