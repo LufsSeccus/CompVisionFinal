@@ -12,7 +12,7 @@ namespace cfg {
 
 // ---------------------------------------------------------------- identity ---
 constexpr const char* DEVICE_NAME      = "rrr-arm";      // Wi-Fi hostname
-constexpr const char* FIRMWARE_VERSION = "2.0.0";   // 2.x = micro-ROS
+constexpr const char* FIRMWARE_VERSION = "2.1.0";   // 2.1: own Wi-Fi, updates over Wi-Fi
 
 // --------------------------------------------------------------- geometry ---
 // base_link: on the base axis, z = 0 at the TABLE surface (the robot stands on a platform).
@@ -107,11 +107,18 @@ constexpr uint16_t    AGENT_PORT      = 8888;
 constexpr uint32_t ROS_PUBLISH_PERIOD_MS = 50;     // 20 Hz joint_states / tcp_pose / status
 constexpr uint32_t AGENT_PING_PERIOD_MS  = 500;    // connection supervision
 constexpr uint32_t AGENT_RETRY_MS        = 1000;   // while waiting for the agent
+constexpr uint32_t AGENT_SEARCH_WAIT_MS  = 150;    // per address with AGENT_IP "auto"
 constexpr int      ROS_TASK_CORE         = 0;      // motion control runs on core 1 (loop())
 constexpr uint32_t ROS_TASK_STACK        = 16384;
 constexpr uint32_t ROS_TASK_PRIORITY     = 2;
 
 constexpr uint32_t WIFI_CONNECT_TIMEOUT_MS = 15000;
+
+// The arm's own network (OWN_WIFI 1 in Secrets.hpp). tools/arm.sh gives the PC OWN_PC_IP.
+constexpr const char* OWN_IP          = "192.168.4.1";
+constexpr const char* OWN_PC_IP       = "192.168.4.100";   // outside the addresses the ESP32 hands out
+constexpr int         OWN_CHANNEL     = 6;
+constexpr int         OWN_MAX_CLIENTS = 3;                 // PC, phone, one spare
 
 // Host watchdog: if motion is running and no command/heartbeat (PING) arrives
 // for this long, the arm stops (controlled stop) and latches HOST_TIMEOUT.

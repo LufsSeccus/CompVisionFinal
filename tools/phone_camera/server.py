@@ -19,6 +19,7 @@ import argparse
 import asyncio
 import hmac
 import secrets
+import signal
 import socket
 import ssl
 import subprocess
@@ -35,13 +36,15 @@ STALE_S = 2.0               # no picture for this long: end /video, so camera_no
 
 
 def lan_ip() -> str:
-    """Address of the interface that leads out (no packet is sent)."""
+    """Address of the interface that leads out (no packet is sent); on a network without a way
+    out, like the arm's own Wi-Fi, this PC's first address."""
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         try:
             s.connect(("192.0.2.1", 9))
             return s.getsockname()[0]
         except OSError:
-            return "127.0.0.1"
+            own = subprocess.run(["hostname", "-I"], capture_output=True, text=True).stdout.split()
+            return next((a for a in own if a.startswith(("192.168.", "10.", "172."))), "127.0.0.1")
 
 
 def private(path: Path) -> Path:
@@ -163,7 +166,7 @@ async def serve(args):
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
     ip = args.ip or lan_ip()
     key = load_key(folder)
-    cam = PhoneCamera(key, f"https://{ip}:{args.port}/?k={key}")
+    cam = PhoneCamera(key, f"https://{ip}:{args.port}/?k={key}&fps={args.fps:g}")
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls.load_cert_chain(*certificate(folder, ip))
     runners = []
@@ -177,8 +180,11 @@ async def serve(args):
           f"  (or type on the phone: {cam.url})\n"
           f"Then: ros2 launch rrr_vision camera.launch.py device:=http://127.0.0.1:{args.pc_port}/video",
           flush=True)
+    stop = asyncio.Event()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        asyncio.get_running_loop().add_signal_handler(sig, stop.set)
     try:
-        await asyncio.Event().wait()
+        await stop.wait()
     finally:
         for r in runners:
             await r.cleanup()
@@ -189,11 +195,9 @@ def main():
     ap.add_argument("--ip", help="this PC's address on the phone's network (default: found)")
     ap.add_argument("--port", type=int, default=8443, help="https port for the phone")
     ap.add_argument("--pc-port", type=int, default=8090, help="local port for the stream")
+    ap.add_argument("--fps", type=float, default=20, help="most pictures per second to ask the phone for")
     ap.add_argument("--state-dir", default=str(STATE), help="certificate and key")
-    try:
-        asyncio.run(serve(ap.parse_args()))
-    except KeyboardInterrupt:
-        pass
+    asyncio.run(serve(ap.parse_args()))
 
 
 if __name__ == "__main__":

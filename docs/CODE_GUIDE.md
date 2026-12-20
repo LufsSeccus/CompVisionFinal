@@ -9,7 +9,7 @@ README.
 phone / webcam -> camera_node -> label_node (find label -> 28x28 -> CNN -> x, y in mm)
                                      |                                  |
                                      v                                  v
-                                HMI camera panel              pick_test (sorting node later)
+                                HMI camera panel              HMI pick test (sorting node later)
                                                                         |  MOVE / GRIP commands
 HMI (jog, typed moves, STOP) ----------------------------------------->  v
                                          micro-ROS agent <-- Wi-Fi --> ESP32 (IK, trajectories, servos)
@@ -24,16 +24,18 @@ tablet drawings + camera photos + MNIST/EMNIST -> training/ -> model.onnx -> lab
 | `RRR_Warehouse.ino` | Entry point: starts `Application` |
 | `Application` | Connects all modules; runs the 50 Hz control loop and stops a motion when the PC goes silent |
 | `Config.hpp` | All settings: arm lengths, pins, servo offsets, joint limits, speeds, HOME, gripper angles |
-| `Secrets.hpp` | Wi-Fi name and password, PC address (not in git; `.example` is the template) |
+| `Secrets.hpp` | Wi-Fi names, passwords, PC address (not in git; `.example` is the template) |
 | `Types` | Shared data types: position, joint angles, states, fault codes |
 | `Kinematics` | Joint angles -> tip position (FK) and tip position -> joint angles (IK), with limits |
 | `MotionController` | State machine (idle, moving, fault, E-stop); straight-line, joint and jog moves with smooth speed; gripper |
 | `ServoDriver` | Joint angle -> servo angle -> 50 Hz PWM pulse |
 | `CommandParser` | Reads text commands such as `MOVE 120 30 60`, `JOINT 0 30 60`, `GRIP CLOSE` |
 | `RosInterface` | The ESP32's ROS 2 node (micro-ROS): receives commands, publishes joints, tip position and status |
+| `AgentSearch.hpp` | Finds the PC on a phone hotspot, where addresses change |
 | `Mailbox` | Passes commands and status safely between the two processor cores |
 | `Telemetry` | Builds the JSON status and command replies |
-| `WifiService` | Joins the Wi-Fi and reconnects |
+| `WifiService` | Makes the arm's own Wi-Fi network, or joins an existing one |
+| `OtaService` | Firmware updates over Wi-Fi, protected by a password |
 | `SerialConsole` | The same text commands over USB, without Wi-Fi |
 | `../test/test_host.cpp`, `stub_servo.cpp` | Tests of IK, parser and motion on the PC, with a fake servo driver |
 
@@ -52,12 +54,13 @@ tablet drawings + camera photos + MNIST/EMNIST -> training/ -> model.onnx -> lab
 | `theme.py` | Colours and style (ISA-101) |
 | `arm_sim_node.py` | Simulated arm with the same topics as the ESP32, for testing without hardware |
 | `widgets/control_panel.py` | Manual control: targets, typed joint angles, jog, gripper, speed, HOME, STOP |
+| `pick_sequence.py`, `widgets/pick_dialog.py` | Pick test: the steps and their checks; the window that runs them |
 | `widgets/process_panel.py` | Live values: position, joints, servos, gripper, Wi-Fi signal |
 | `widgets/workspace_view.py` | Drawing of the arm from above and from the side |
 | `widgets/camera_view.py` | Camera picture |
 | `widgets/header_bar.py`, `alarm_banner.py`, `alarm_table.py`, `connection_panel.py`, `common.py` | Status bar, top alarm, alarm list and journal, connection info, shared pieces |
 | `launch/hmi.launch.py`, `sim.launch.py` | Start the HMI with the real arm, or with the simulated one |
-| `test/test_kinematics.py` | Tests of FK/IK, jogging and message reading |
+| `test/` | Tests of FK/IK, jogging, message reading and the pick steps |
 
 ## 3. Vision (`src/rrr_vision/`, Python, ROS 2 + OpenCV)
 
@@ -70,7 +73,7 @@ tablet drawings + camera photos + MNIST/EMNIST -> training/ -> model.onnx -> lab
 | `table_map.py` | Converts pixels to mm on the table (affine or homography); saves and loads the calibration |
 | `calibrate_node.py` | Window to calibrate: touch a point with the arm, click it in the picture, see the error |
 | `capture_node.py` | Window to collect labelled camera photos for training |
-| `pick_test.py` | Picks up one block step by step and puts it back |
+| `launch/system.launch.py` | Starts everything: micro-ROS agent, camera (phone or webcam), label reading, HMI |
 | `launch/camera.launch.py` | Starts camera, label reading and HMI together |
 | `test/` | Tests of the camera helpers, label detection and calibration maths |
 
@@ -96,6 +99,7 @@ tablet drawings + camera photos + MNIST/EMNIST -> training/ -> model.onnx -> lab
 | `handwriting/imaging.py` | Pen strokes -> picture -> 28x28, the same preparation as for training |
 | `handwriting/dataset.py` | Saves the drawings into one folder per class |
 | `handwriting/web/`, `test_handwriting.py` | The two web pages; tests |
+| `arm.sh` | Joins the arm's Wi-Fi; flashes the firmware over USB or Wi-Fi |
 | `phone_camera/server.py`, `web/` | Uses a phone as the camera through its browser |
 
 ## 6. Documents (`docs/`)

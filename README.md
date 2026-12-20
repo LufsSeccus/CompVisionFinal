@@ -121,6 +121,21 @@ Safety behaviour (firmware and simulator):
 * ⚠ The software E-STOP is **not** a safety function. A real setup needs a hardware
   E-stop that cuts servo power (IEC 60204-1 / ISO 13850).
 
+## Everything at once
+
+```bash
+tools/arm.sh wifi                                        # join the arm's own Wi-Fi (RRR-ARM)
+ros2 launch rrr_vision system.launch.py                  # agent + phone camera + labels + HMI
+ros2 launch rrr_vision system.launch.py camera:=webcam   # USB webcam instead of the phone
+ros2 launch rrr_vision system.launch.py sim:=true        # simulated arm, no hardware
+```
+
+The HMI has a button for the camera calibration and one for the pick test. On the arm's own Wi-Fi the
+PC has no internet unless it also has a cable or USB tether. Pictures from a phone then pass through
+the ESP32, which shares its small Wi-Fi bandwidth with the arm's commands: prefer the webcam there,
+or use the phone's hotspot for everything: `OWN_WIFI 0`, the hotspot's name and password, and
+`AGENT_IP "auto"`, with which the arm finds the PC by itself.
+
 ## 1. PC side (ROS 2 Jazzy)
 
 ```bash
@@ -156,13 +171,17 @@ Then start the HMI: `ros2 launch rrr_arm_hmi hmi.launch.py`
    Tested to compile and link with arduino-esp32 core **3.3.12**. micro-ROS officially
    lists core 2.0.x, so if you hit linker issues, use core 2.0.17.
 2. `cp firmware/RRR_Warehouse/Secrets.hpp.example firmware/RRR_Warehouse/Secrets.hpp`
-   and set `WIFI_SSID`, `WIFI_PASSWORD` and `AGENT_IP` (the PC's IP on that Wi-Fi).
+   and set `OWN_WIFI_PASSWORD` and `OTA_PASSWORD` (8+ characters). With `OWN_WIFI 0` the arm joins
+   `WIFI_SSID` instead and needs `WIFI_PASSWORD` and `AGENT_IP` (the PC's IP on that Wi-Fi, or `auto`).
 3. Check `Config.hpp`: pins J1=5, J2=16, J3=17, gripper=18, servo offsets and
    `ROS_DOMAIN_ID` (must match the PC, default 0).
 4. Build and flash:
    ```bash
    arduino-cli compile --upload -p /dev/ttyUSB0 --fqbn esp32:esp32:esp32 firmware/RRR_Warehouse
    ```
+   or `tools/arm.sh flash usb`, and from firmware 2.1.0 on, without a cable: `tools/arm.sh flash wifi`.
+   The update is written next to the running program and only started if it arrived intact. The arm
+   is in E-STOP meanwhile, then restarts and moves to HOME: keep clear.
 5. Serial monitor at 115200 shows Wi-Fi and agent status. The same text commands
    also work over USB serial, without Wi-Fi.
 
@@ -400,16 +419,11 @@ train/validation split.
 
 ### Pick test
 
-```bash
-ros2 run rrr_vision pick_test        # -p grip_z:=10 -p hover_z:=60 -p grip_close:=<deg>
-```
-
-Lists the labels `label_node` sees (reading, x/y mm, distance, how far the block is turned from
-the jaws). Pick one by number, or type `x y` in mm. Then step by step, each waiting for Enter
-(`a` = run the rest, `s` = skip, `q` = STOP): open, above the block, straight down to `grip_z`,
-close, lift, down again, open, up. A refused command, FAULT/ESTOP or timeout aborts with STOP.
-The jaws turn with the base (no wrist), so they close along the base direction; a block turned
-far from it is gripped across its corners. Needs a good calibration and measured gripper angles.
+HMI button **PICK TEST**: choose a label the camera sees, then NEXT STEP or RUN ALL: open, above the
+block, down, close, lift, lower, open, up. Out-of-range blocks are refused before anything moves. A
+refused command, fault, stopped move or timeout ends the test with STOP; Esc and E-STOP work
+throughout. The jaws turn with the base (no wrist): turn one edge of the block towards the arm.
+Needs a valid calibration and a measured closing angle.
 
 ## Training the CNN
 

@@ -12,22 +12,32 @@
 #include "Kinematics.hpp"
 #include "Mailbox.hpp"
 #include "MotionController.hpp"
+#include "OtaService.hpp"
 #include "RosInterface.hpp"
 #include "SerialConsole.hpp"
 #include "ServoDriver.hpp"
 #include "WifiService.hpp"
 
+struct NetworkSettings {
+    bool        own_network;      // true: the arm is the access point, false: join ssid
+    const char* ssid;             // of the own network or of the one to join
+    const char* password;
+    const char* agent_ip;         // PC with the micro-ROS agent
+    const char* ota_password;     // "" = no updates over Wi-Fi
+};
+
 class Application {
 public:
     Application();
 
-    void begin(const char* ssid, const char* password, const char* agent_ip);
+    void begin(const NetworkSettings& net);
     void loop();
 
 private:
     enum class Source : uint8_t { Ros, Serial };
 
     static void onSerialLine(const char* line, void* ctx);
+    static void onUpdateStart(void* ctx);
     void handleLine(const char* line, Source src);
     CmdResult execute(const Command& cmd);
     void publishSnapshot(uint32_t now_ms);
@@ -39,6 +49,7 @@ private:
     Mailbox          mailbox_;
     RosInterface     ros_;
     SerialConsole    console_;
+    OtaService       ota_;
 
     uint32_t last_control_ms_ = 0;
     uint32_t last_host_rx_ms_ = 0;

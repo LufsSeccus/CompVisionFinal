@@ -7,6 +7,7 @@
 #include "CommandParser.hpp"
 #include "MotionController.hpp"
 #include "Config.hpp"
+#include "AgentSearch.hpp"
 int fails=0;
 #define CHECK(c) do{ if(!(c)){ printf("FAIL %s:%d %s\n",__FILE__,__LINE__,#c); fails++; } }while(0)
 int main(){
@@ -29,6 +30,12 @@ int main(){
   CHECK(k.inverse({NAN,0,0},r)==IkResult::Invalid);
   Vec3 home=k.forward({0,30,60}); printf("home = %.2f %.2f %.2f\n",home.x,home.y,home.z);
   CHECK(k.inverse(home,r)==IkResult::Ok && std::fabs(r.j2-30)<1e-6 && std::fabs(r.j3-60)<1e-6);
+
+  // iPhone hotspot 172.20.10.0/28: arm .5, phone .1 -> asks .2 .3 .4 .6 ... .14, then again
+  const uint32_t H=172u<<24|20u<<16|10u<<8; int seen=0; uint32_t a=0;
+  for(int i=0;i<12;i++){ a=nextAgentAddress(a,H|5,0xFFFFFFF0u,H|1); CHECK(a>H+1 && a<H+15 && a!=H+5); seen|=1<<(a-H); }
+  CHECK(seen==0x7FDC); CHECK(nextAgentAddress(a,H|5,0xFFFFFFF0u,H|1)==H+2);
+  CHECK(nextAgentAddress(H|2,192u<<24|168u<<16|7,0xFFFFFF00u,192u<<24|168u<<16|1)==(192u<<24|168u<<16|2));  // other network: start over
 
   Command c; char err[48];
   CHECK(CommandParser::parse("move 100 20 50 30",c,err,48) && c.type==CmdType::Move && c.argc==4 && c.a[1]==20);

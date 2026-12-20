@@ -24,7 +24,8 @@
 
 class RosInterface {
 public:
-    // Registers the UDP transport and starts the task. agent_ip as "a.b.c.d".
+    // Registers the UDP transport and starts the task. agent_ip as "a.b.c.d",
+    // or "auto" to look for the agent on the network (AgentSearch.hpp).
     void begin(Mailbox& mailbox, const char* agent_ip, uint16_t agent_port);
 
 private:

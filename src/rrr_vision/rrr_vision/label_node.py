@@ -82,25 +82,40 @@ class LabelNode(Node):
         self.side_px_default = float(gp("side_px"))
         self.side_from_cal = bool(gp("side_from_calibration"))
         self.map = None
-        cal = Path(gp("calibration")).expanduser()
-        if cal.exists():
-            self.map = TableMap.load(cal)
-            self.get_logger().info(f"calibration {cal} ({self.map.info.get('model', 'homography')}, "
-                                   f"leave-one-out {self.map.info.get('loo_rms_mm')} mm)")
-            if self.map.info.get("arm_model") != ARM_MODEL:
-                self.get_logger().error(
-                    f"this calibration was made with another arm geometry "
-                    f"({self.map.info.get('arm_model', 'before the platform/gripper lengths')}, now "
-                    f"{ARM_MODEL}): its mm are wrong. Labels get pixels only - run calibrate_node again")
-                self.map = None
-        else:
-            self.get_logger().warn(f"no calibration at {cal}: labels get pixels only")
+        self.cal_path, self.cal_stamp = Path(gp("calibration")).expanduser(), -1
+        self._load_calibration()
+        self.create_timer(1.0, self._load_calibration)      # picks up a new calibration by itself
         self.get_logger().info(f"CNN {self.cnn.path}")
         self.pub_labels = self.create_publisher(String, "/vision/labels", 10)
         self.pub_image = self.create_publisher(Image, "/vision/image_annotated", qos_profile_sensor_data)
         self.create_subscription(CompressedImage, gp("input_topic"), self._on_frame,
                                  qos_profile_sensor_data)
         self._times = []
+
+    def _load_calibration(self):
+        """Load the calibration when its file is new or has changed."""
+        stamp = self.cal_path.stat().st_mtime_ns if self.cal_path.exists() else 0
+        if stamp == self.cal_stamp:
+            return
+        self.cal_stamp, self.map = stamp, None
+        if not stamp:
+            self.get_logger().warn(f"no calibration at {self.cal_path}: labels get pixels only")
+            return
+        try:
+            m = TableMap.load(self.cal_path)
+        except Exception as e:                              # e.g. read while it was being written
+            self.get_logger().warn(f"cannot read {self.cal_path} ({e}), trying again")
+            self.cal_stamp = -1
+            return
+        if m.info.get("arm_model") != ARM_MODEL:
+            self.get_logger().error(
+                f"this calibration was made with another arm geometry "
+                f"({m.info.get('arm_model', 'before the platform/gripper lengths')}, now {ARM_MODEL}): "
+                "its mm are wrong. Labels get pixels only - calibrate again")
+            return
+        self.map = m
+        self.get_logger().info(f"calibration {self.cal_path} ({m.info.get('model', 'homography')}, "
+                               f"leave-one-out {m.info.get('loo_rms_mm')} mm)")
 
     def side_px(self, size) -> float:
         """Expected label side in pixels of a frame of this size: from the calibration's scale

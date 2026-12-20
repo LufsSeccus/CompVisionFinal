@@ -15,7 +15,7 @@ Application::Application()
     : kin_(cfg::LINK_D1, cfg::LINK_A2, cfg::LINK_A3, cfg::TOOL_RISE, kLimits),
       motion_(kin_, servos_) {}
 
-void Application::begin(const char* ssid, const char* password, const char* agent_ip) {
+void Application::begin(const NetworkSettings& net) {
     Serial.printf("\n[BOOT] %s fw %s\n", cfg::DEVICE_NAME, cfg::FIRMWARE_VERSION);
 
     servos_.begin();
@@ -27,8 +27,10 @@ void Application::begin(const char* ssid, const char* password, const char* agen
     publishSnapshot(millis());
     console_.begin(&Application::onSerialLine, this);
 
-    wifi_.begin(ssid, password);           // auto-reconnects if this times out
-    ros_.begin(mailbox_, agent_ip, cfg::AGENT_PORT);
+    if (net.own_network) wifi_.beginOwnNetwork(net.ssid, net.password);
+    else                 wifi_.join(net.ssid, net.password);   // auto-reconnects if this times out
+    ota_.begin(net.ota_password, &Application::onUpdateStart, this);
+    ros_.begin(mailbox_, net.agent_ip, cfg::AGENT_PORT);
     Serial.println("[BOOT] ready (commands also accepted on this serial port)");
 }
 
@@ -58,6 +60,9 @@ void Application::loop() {
         motion_.update(now);
         publishSnapshot(now);
     }
+
+    // 4. Firmware update over Wi-Fi: only while standing still, as it blocks this loop.
+    if (motion_.state() != ArmState::Moving) ota_.poll();
     delay(1);   // yield (lets the idle task feed the watchdog)
 }
 
@@ -75,6 +80,14 @@ void Application::publishSnapshot(uint32_t now_ms) {
     s.progress = motion_.progress();
     s.rssi = wifi_.rssi();
     mailbox_.writeSnapshot(s);
+}
+
+// The servos hold their position; E-STOP keeps the HMI from sending moves during the update.
+void Application::onUpdateStart(void* ctx) {
+    auto* self = static_cast<Application*>(ctx);
+    self->motion_.emergencyStop();
+    self->publishSnapshot(millis());
+    delay(150);                          // let the ROS task send that state
 }
 
 void Application::onSerialLine(const char* line, void* ctx) {

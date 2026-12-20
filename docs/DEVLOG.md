@@ -31,6 +31,16 @@ Background notes for the report are at the end.
   arrived (no growing delay), and the server offers them to `camera_node` as an MJPEG stream on
   127.0.0.1. Works with the iPhone XR; stop and restart tested with Firefox and a fake camera.
 
+- **Arm's own Wi-Fi and updates over Wi-Fi (firmware 2.1.0).** The ESP32 can be the access point with
+  fixed addresses, so the PC address no longer changes from place to place. Updates go to the second
+  of two program slots and start only if complete; the arm is in E-STOP meanwhile. Both modes compile
+  (81 % of a slot); not yet run on the ESP32. The first flash of this version needs the cable.
+- **Phone as hotspot and camera (the chosen setup).** Laptop and arm join the iPhone's hotspot, so the
+  laptop keeps its internet and the pictures do not pass through the ESP32. The hotspot's addresses
+  change, so with `AGENT_IP "auto"` the arm asks each of its 13 addresses until the agent answers.
+- **One launch file, HMI buttons.** `system.launch.py` starts agent, camera, label reading and HMI.
+  Calibration and pick test are HMI buttons; the pick test window replaces the terminal tool.
+  `label_node` loads a new calibration by itself. Tested with the simulated arm and a simulated phone.
 - **Next:** `JOINT 0 0 0` check, flash, calibrate with the phone camera, pick test; more camera
   photos from several writers for CNN v3; then the sorting node.
 

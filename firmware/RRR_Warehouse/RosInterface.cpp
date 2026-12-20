@@ -16,8 +16,10 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "AgentSearch.hpp"
 #include "Config.hpp"
 #include "Telemetry.hpp"
+#include "WifiService.hpp"
 
 // All micro-ROS objects live in this translation unit and are touched only by
 // the ROS task.
@@ -50,6 +52,33 @@ char   g_name_bufs[4][8] = {"j1", "j2", "j3", "gripper"};
 double g_joint_pos[4];
 
 bool g_time_synced = false;
+bool g_search = false;            // AGENT_IP "auto"
+
+uint32_t toNumber(const IPAddress& ip) {
+    return (uint32_t)ip[0] << 24 | (uint32_t)ip[1] << 16 | (uint32_t)ip[2] << 8 | ip[3];
+}
+
+IPAddress toAddress(uint32_t n) { return IPAddress(n >> 24, n >> 16, n >> 8, n); }
+
+// One question to the agent; when searching, each silence moves on to the next address.
+// The transport reads g_locator.address for every packet, and only this task uses it.
+bool findAgent() {
+    if (g_search && toNumber(g_locator.address) == 0) {
+        const uint32_t a = nextAgentAddress(0, toNumber(WiFi.localIP()), toNumber(WiFi.subnetMask()),
+                                            toNumber(WiFi.gatewayIP()));
+        if (!a) return false;
+        g_locator.address = toAddress(a);
+    }
+    if (rmw_uros_ping_agent(g_search ? cfg::AGENT_SEARCH_WAIT_MS : 100, 1) == RMW_RET_OK) {
+        if (g_search) Serial.printf("[ROS] found the agent at %s\n", g_locator.address.toString().c_str());
+        return true;
+    }
+    if (g_search)
+        g_locator.address = toAddress(nextAgentAddress(
+            toNumber(g_locator.address), toNumber(WiFi.localIP()), toNumber(WiFi.subnetMask()),
+            toNumber(WiFi.gatewayIP())));
+    return false;
+}
 
 // Best-effort calls: a failed publish/fini is not actionable here.
 inline void ignore(rcl_ret_t) {}
@@ -185,7 +214,8 @@ void RosInterface::begin(Mailbox& mailbox, const char* agent_ip, uint16_t agent_
     g_mb = &mailbox;
     initMessages();
 
-    g_locator.address.fromString(agent_ip);
+    g_search = strcmp(agent_ip, "auto") == 0;
+    if (!g_search) g_locator.address.fromString(agent_ip);
     g_locator.port = agent_port;
     rmw_uros_set_custom_transport(false, &g_locator,
                                   arduino_wifi_transport_open, arduino_wifi_transport_close,
@@ -209,9 +239,9 @@ void RosInterface::run() {
         const uint32_t now = millis();
         switch (st) {
             case AgentState::Waiting:
-                if (now - last_ping >= cfg::AGENT_RETRY_MS) {
+                if (now - last_ping >= (g_search ? cfg::AGENT_SEARCH_WAIT_MS : cfg::AGENT_RETRY_MS)) {
                     last_ping = now;
-                    if (WiFi.status() == WL_CONNECTED && rmw_uros_ping_agent(100, 1) == RMW_RET_OK)
+                    if (WifiService::linkUp() && findAgent())
                         st = AgentState::Available;
                 }
                 break;

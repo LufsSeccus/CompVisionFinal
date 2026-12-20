@@ -25,7 +25,6 @@ setup(
             "calibrate_node = rrr_vision.calibrate_node:main",
             "label_node = rrr_vision.label_node:main",
             "capture_node = rrr_vision.capture_node:main",
-            "pick_test = rrr_vision.pick_test:main",
         ],
     },
 )
