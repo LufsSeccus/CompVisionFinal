@@ -100,3 +100,36 @@ def cylindrical_delta(pos, dr=0.0, dtheta_deg=0.0, dh=0.0, max_step=C.JOG_MAX_ST
     if worst > max_step:
         d = tuple(v * max_step / worst for v in d)
     return d
+
+
+# --------------------------------------------------------------------- SO-101 (arm:=so101)
+if C.ARM == "so101":
+    from . import so101 as _S
+
+    _arm = None
+    _cache: dict = {}
+
+    def _so101():
+        global _arm
+        if _arm is None:
+            try:
+                limits = _S.Calibration.load().limits()
+            except (OSError, ValueError):
+                limits = {}
+            _arm = _S.Arm(limits=limits)
+        return _arm
+
+    def inverse(x, y, z, *_, **__):                                  # noqa: F811
+        """SO-101: (Joints(pan, lift, elbow), "ok") or (None, reason); the wrist is chosen by
+        so101.Arm.inverse (gripper down where it can be). Cached: the dialogs ask often."""
+        key = (round(x, 1), round(y, 1), round(z, 1))
+        if key not in _cache:
+            q = _so101().inverse((x, y, z))
+            _cache[key] = (Joints(*q[:3]), "ok") if q is not None else (None, "out of reach")
+            if len(_cache) > 2000:
+                _cache.clear()
+        return _cache[key]
+
+    def forward(q: Joints, *_, **__):                                # noqa: F811
+        """SO-101 with only 3 joints known: the wrist at 60 deg, straight roll (for drawing)."""
+        return _so101().forward([q.j1, q.j2, q.j3, 60.0, 0.0])

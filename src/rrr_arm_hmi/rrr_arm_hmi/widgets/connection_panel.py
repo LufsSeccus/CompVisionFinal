@@ -20,7 +20,10 @@ class ConnectionPanel(QGroupBox):
         lay.setContentsMargins(6, 10, 6, 6)
 
         domain = os.environ.get("ROS_DOMAIN_ID", "0")
-        lay.addWidget(caption(f"ROS_DOMAIN_ID {domain}   ·   micro-ROS agent udp4 :{C.AGENT_PORT}"))
+        link = ("SO-101 on USB (so101_node)" if C.ARM == "so101" else f"micro-ROS agent udp4 :{C.AGENT_PORT}")
+        info = caption(f"ROS_DOMAIN_ID {domain}   ·   {link}")
+        info.setWordWrap(True)
+        lay.addWidget(info)
 
         row = QHBoxLayout()
         row.addWidget(caption("ARM NAMESPACE  /"))
@@ -44,7 +47,8 @@ class ConnectionPanel(QGroupBox):
     def set_nodes(self, nodes):
         self.list.clear()
         if not nodes:
-            it = QListWidgetItem("(none: is the ESP32 / micro-ROS agent / simulator running?)")
+            it = QListWidgetItem("(none: is so101_node running, USB and servo power on?)" if C.ARM == "so101" else
+                                 "(none: is the ESP32 / micro-ROS agent / simulator running?)")
             it.setFlags(Qt.NoItemFlags)
             self.list.addItem(it)
             return

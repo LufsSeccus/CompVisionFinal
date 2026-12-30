@@ -12,9 +12,9 @@ from . import config as C
 from . import kinematics as K
 from .pick_sequence import HOVER_Z, Step
 
-RADII = (115.0, 145.0, 175.0)       # mm from the base axis
+RADII = (128.0, 155.0, 185.0)       # mm from the base axis (pick reach 124-193 since the forearm is 78)
 ANGLES = (-25.0, 0.0, 25.0)         # deg, + = left
-ASIDE_DEG, ASIDE_R, ASIDE_Z = 65.0, 150.0, 90.0      # where the arm waits while the camera looks
+ASIDE_DEG, ASIDE_R, ASIDE_Z = 55.0, 170.0, 90.0      # where the arm waits while the camera looks (J1 limit 57)
 MIN_POINTS = 6
 GOOD_MM = 5.0                       # left-out error that is good enough for 20 mm blocks
 

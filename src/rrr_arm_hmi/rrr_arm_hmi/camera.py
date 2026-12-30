@@ -74,12 +74,15 @@ class RosImageSource(FrameSource):
         self._sub = None
         self._last = 0.0
         self._status = ""
+        self._camera = ""                  # what camera_node says on /camera/status
         self._watch = QTimer(self, interval=500, timeout=self._check)
 
     def start(self):
         from rclpy.qos import qos_profile_sensor_data
         from sensor_msgs.msg import Image
+        from std_msgs.msg import String
         self._sub = self.node.create_subscription(Image, self.topic, self._on_image, qos_profile_sensor_data)
+        self._status_sub = self.node.create_subscription(String, "/camera/status", self._on_camera, 10)
         self._watch.start()
         self._set_status("WAITING FOR TOPIC")
 
@@ -87,6 +90,7 @@ class RosImageSource(FrameSource):
         self._watch.stop()
         if self._sub is not None:
             self.node.destroy_subscription(self._sub)
+            self.node.destroy_subscription(self._status_sub)
             self._sub = None
 
     def _set_status(self, s: str):
@@ -94,9 +98,24 @@ class RosImageSource(FrameSource):
             self._status = s
             self.status_changed.emit(s)
 
+    CAMERA_TEXT = {"NOT PLUGGED IN": "CAMERA NOT PLUGGED IN",
+                   "OPENING": "CAMERA FOUND, OPENING…",
+                   "NOT ANSWERING": "CAMERA NOT ANSWERING: unplug it, wait 5 s, plug it into another port"}
+
+    def _on_camera(self, msg):
+        self._camera = msg.data            # ROS thread; read by the Qt timer
+
     def _check(self):
-        if self._last and time.monotonic() - self._last > self.TIMEOUT_S:
+        lost = not self._last or time.monotonic() - self._last > self.TIMEOUT_S
+        if not lost:
+            return
+        cam = self.CAMERA_TEXT.get(self._camera)
+        if cam:
+            self._set_status(cam)
+        elif self._last:
             self._set_status("STREAM LOST")
+        if self._last:
+            self._last = 0.0
             self.frame_ready.emit(None)
 
     def _on_image(self, msg):

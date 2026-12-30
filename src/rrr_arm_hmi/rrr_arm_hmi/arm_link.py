@@ -55,10 +55,10 @@ class ArmLink(QObject):
         # chosen in the HMI and kept between runs
         self._settings = QSettings("rrr_arm", "hmi")
         try:
-            self.grip_z = float(self._settings.value("grip_z", C.GRIP_Z))
+            self.grip_z = float(self._settings.value(self._key("grip_z"), C.GRIP_Z))
         except (TypeError, ValueError):
             self.grip_z = C.GRIP_Z
-        self.close_angle = self._valid_close(self._settings.value("grip_close", C.GRIP_CLOSED))
+        self.close_angle = self._valid_close(self._settings.value(self._key("grip_close"), C.GRIP_CLOSED))
 
         self._hb = QTimer(self, interval=C.HEARTBEAT_MS, timeout=self._heartbeat)
         self._watch = QTimer(self, interval=200, timeout=self._check_timeout)
@@ -90,6 +90,12 @@ class ArmLink(QObject):
 
     # ------------------------------------------------------------ gripper setting
     @staticmethod
+    def _key(name: str) -> str:
+        """Pick settings are kept per arm: the old arm's -20 mm and 40 made the SO-101 press on the
+        table and barely close."""
+        return name if C.ARM == "rrr" else f"{C.ARM}/{name}"
+
+    @staticmethod
     def _valid_close(angle) -> float:
         try:
             angle = float(angle)
@@ -99,13 +105,13 @@ class ArmLink(QObject):
 
     def set_grip_z(self, z: float):
         self.grip_z = z
-        self._settings.setValue("grip_z", z)
+        self._settings.setValue(self._key("grip_z"), z)
 
     def set_close_angle(self, angle: float):
         angle = self._valid_close(angle)
         if angle != self.close_angle:
             self.close_angle = angle
-            self._settings.setValue("grip_close", angle)
+            self._settings.setValue(self._key("grip_close"), angle)
             self.close_angle_changed.emit(angle)
 
     # ------------------------------------------------------------ (re)wiring
@@ -199,7 +205,7 @@ class ArmLink(QObject):
     # convenience API
     def move(self, x, y, z, speed=None):  return self.send(P.cmd_move(x, y, z, speed))
     def movej(self, x, y, z):             return self.send(P.cmd_movej(x, y, z))
-    def joint(self, j1, j2, j3):          return self.send(P.cmd_joint(j1, j2, j3))
+    def joint(self, *q):                  return self.send(P.cmd_joint(*q))
     def jog(self, dx, dy, dz):            return self.send(P.cmd_jog(dx, dy, dz), log=False)
     def grip(self, angle):                return self.send(P.cmd_grip(angle))
     def grip_open(self):                  return self.grip(C.GRIP_OPEN)

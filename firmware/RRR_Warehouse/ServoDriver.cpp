@@ -26,7 +26,7 @@ void ServoDriver::begin() {
 double ServoDriver::jointToServo(Channel ch, double joint_deg) {
     double s = 90.0;
     switch (ch) {
-        case J1: s = cfg::J1_OFFSET + cfg::J1_DIR * joint_deg; break;
+        case J1: s = cfg::J1_OFFSET + cfg::J1_DIR * cfg::J1_GAIN * joint_deg; break;
         case J2: s = cfg::J2_OFFSET + cfg::J2_DIR * joint_deg; break;
         case J3: s = cfg::J3_OFFSET + cfg::J3_DIR * joint_deg; break;
         default: s = joint_deg; break;

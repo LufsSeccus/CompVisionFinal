@@ -5,6 +5,169 @@ Background notes for the report are at the end.
 
 ---
 
+## 2026-12-30 (night): CNN v4, public data + camera photos, 50/50
+
+- **Run** `training/runs/v4`: the camera photos split 50/50 per class (52 train, 50 validation, never
+  trained on), and every epoch half public images (14,000: 2,000 per class) and half photos (each
+  training photo used 269 times per epoch, augmented anew each time: rotation up to 180 deg, shear,
+  scale, shift, pen width, blur, fading, noise). No tablet drawings. From scratch, 20 epochs, 7.7 min.
+- **Result (best epoch 11):** camera photos **86.0 %** (v2: 76.7 % on its 30, public-only: 68.6 %),
+  steady between 80 and 90 % from epoch 6 instead of swinging; held-out writer **96.2 %** (best so far,
+  without any tablet drawings in training); public 96.1 %; tablet 90.4 %; stress set 52 % (v2: 26 %).
+  On the unseen photos 1, 2, 4 and C were all right; 3 4/7, A 7/9, B 5/7.
+- **Caveat:** 50 validation photos (2 % each) from one writer, and they also picked the epoch. The 99 %
+  reject threshold came out at 0.999 and would reject 60 % of them: more photos needed for a usable one.
+- **Now in use** by the label node (cnn.DEFAULT_MODEL). Training/validation method and parameter
+  counts written up in the README ("Training the CNN").
+
+## 2026-12-30 (late): CNN trained on public data only, camera photos as validation
+
+- **Run** `training/runs/v3-public`: MNIST 1-4 + EMNIST A-C only (33,878 images, rotations up to
+  180 deg), no tablet drawings, no camera photos in training; all 102 usable camera photos as
+  validation (6 junk left out). 25 epochs, 11.7 min on the CPU.
+- **Result:** public validation 94.6 %, but camera photos only **68.6 %** at the best epoch (7), and
+  that is optimistic: the camera photos also picked the epoch. Across epochs the camera score swung
+  between 38 % and 69 % while the public score climbed steadily: the model learns MNIST, not our
+  labels. Per class on the photos: 2 15/16, C 16/17, 4 6/6, but 1 9/17 (8 read as 4), A 12/18,
+  B **3/14** (read as A, 4, 3). CNN v2, fine-tuned with 72 of the photos, read its 30 unseen photos
+  at 76.7 %.
+- **Why:** domain gap. Scanned pen strokes on clean backgrounds versus phone crops of marker on ruled
+  paper, blurred, at ~42 px a label (camera ~48 cm up). Public data alone is not enough; v2 stays in use.
+- **Next:** lower the camera (~35 cm: labels ~58 px), collect more camera photos (B and 1 above all)
+  and train with them; augmentation closer to the camera (blur, ruled lines, marker thickness).
+
+## 2026-12-30: SO-101 arm (branch `test`)
+
+- **Why:** the 3-joint ESP32 arm needed camera feedback and still missed (J1 play, height error).
+  The SO-101 (Hugging Face / TheRobotStudio, 5 joints + gripper, Feetech STS3215 servos on one
+  bus) has a published model and better servos, so positions come from its kinematics alone.
+- **Hardware check:** CH340 adapter at /dev/ttyUSB0; motors 1-6 answer (STS3215, 5 V, IDs set).
+  lerobot (in ~/lerobot-venv) calibration: ranges 233 / 220 / 193 / 141 / 360 / 131 deg. First
+  run left two joints unmoved, the second barely moved anything: the range step must take every
+  joint end to end.
+- **First moves:** lerobot's 5-degree step limit with its default position gain (P 16) let the
+  shoulder creep (the goal was always 5 deg from where it was and that was too little to lift the
+  arm). With our own slow path and P 32 it followed; joints stop 1-2 deg short (~8 mm at the
+  gripper), so the driver now nudges the goals while standing until the joints read right.
+- **Kinematics:** lerobot's are placo + the URDF; ours (so101.py) read the same URDF with numpy so
+  the driver runs in the ROS Python, and match lerobot to 0.1 mm. Inverse: position first, gripper
+  down where possible (0-11 deg from vertical at the test points), 0.1-0.3 s.
+- **Integration:** so101_node speaks the ESP32 arm's topics and commands, so the HMI, pick test and
+  label reading are unchanged; `system.launch.py arm:=so101` starts it instead of the micro-ROS
+  agent and switches the HMI's limits and grip height (RRR_ARM). Not done yet: the camera placement
+  for the new base position (paper corner from the SO-101's turning axis), a ruler check of the
+  model, and drawing the 5-joint arm in the HMI (it still draws the old arm).
+
+## 2026-12-23: webcam again, ArUco paper on the table, gripper bolts instead of a marker
+
+- **Back to the USB webcam** (the professor counts it for the grade); the phone stays possible with
+  `camera:=phone`. `camera_node` switches autofocus off: a lens that refocuses changes its focal
+  length and breaks the lens calibration. The lens is calibrated once with the checkerboard; it
+  does not depend on the camera's height, only the camera position does.
+- **Camera position from a ChArUco-style paper** lying on the table at a measured spot: 5 × 7
+  squares of 37 mm, 17 ArUco markers (6×6 dictionary, 22 mm) in the white squares. Its top-left
+  pattern corner is 46 mm ahead of J1 and 65 mm to its right, top edge pointing to the arm's left,
+  long side in line with the robot base. Each marker gives 4 known corners, so a marker hidden
+  under a ruler or a cable does not matter (checked on a photo: 16 of 17 seen, 37 mm fits at
+  1.8 px rms against 3.5 px for 35 mm and 3.8 px for 39 mm). The paper is taken away afterwards:
+  its white squares are about label size.
+- **No marker on the arm.** The reference point is the midpoint of the two Phillips bolt heads
+  that hold the jaws, the pair furthest from the tips (they do not move when the gripper opens):
+  18 mm apart side by side, 61 mm from J3 along the forearm (10 mm short of its end) and 25 mm
+  above the forearm line (`MARKER_ALONG`, `MARKER_RISE`, `BOLT_GAP` in config.py).
+- **Finding the bolts** (`bolts.py`): FK and the camera model say where both heads should be in
+  the picture, so the search is local. Round spots of a head's size come from a difference of
+  Gaussians (works for a bright head on a dark gripper and the other way round; the Phillips cross
+  blurs away), then every pair is scored: distance close to the predicted one (±20 %), turned the
+  same way (±25°), midpoint within 15 mm of FK's. 15 mm covers the FK error being measured but
+  stays under the distance to the next bolts on the jaws, so the wrong pair cannot win. The check
+  uses the full-size frames (1280 × 720, 5 per second), where a head is only about 12 px wide.
+- **Tested** on drawn pictures: the right pair is found among a second pair and a lone screw with
+  FK 6 px off, to 0.5 px; with only one head it gives nothing rather than a guess. Drawn at the
+  poses of an arm with J2 3° off, the check reads the same error as from exact points (< 0.3 mm).
+
+- **Later the same day (phone camera, webcam hardware failing):** the bare bolt heads were not
+  reliable to find: gear teeth and the black servo parts make the same round spots, and FK's
+  sideways error (~11 mm) is about half the spacing of the bolt row, so position alone picks a
+  pair half a step off. Now a small white paper square with a pen X sits on each gear bolt, the X
+  on the bolt centre. The paper is the brightest thing on the gripper; the X (a few percent ink,
+  two strokes ~90° apart, crossing found by Hough lines refined with line fits) separates it from
+  glare. Only the two marks are found in the whole picture, steady to 0.3–0.5 px over 10 frames.
+  Pose 1 asks the operator to confirm (or click) the pair; after that each pose is predicted from
+  FK plus the offset seen at the nearest pose done, and searched only ±7 mm.
+- **Lens without the checkerboard (H in the camera tool):** 12–15 checkerboard views that were not
+  tilted enough gave focal lengths of 1465 and even ~5600 px with a fine-looking 0.35 px error
+  (distance and focal length trade off). The tool now prints focal ± its uncertainty and the number
+  of tilted views. H instead takes the ArUco paper and the measured camera height: centre in the
+  middle, no distortion (iOS straightens its video), one focal length fitted to the height:
+  968–984 px, iPhone XR data sheet ~970. The placement reproduced the A4 paper's outline and J1.
+
+- **First real arm check (23 of 24 poses, X marks):** FK 22 mm rms off, worst 35 mm, and the
+  sideways part followed the base angle: +11 mm at J1 -30, -33 mm at J1 +30. Seen from J1 the arm
+  pointed at -24 deg when told -30 and +16.5 deg when told +30: **the base turns 0.707 deg per
+  commanded deg** (+-0.012), centred 4.8 deg right. Joint offsets alone left 13.7 mm; with the J1
+  gain 9.5 mm; + J2/J3 offsets 4.6 mm; + the marks' distance 3.3 mm rms (worst 6.5). Fixed in the
+  firmware: servo 1 = 98.8 + 1.414 * J1, J1 limits now -57..57 (the servo's 0..180), flashed over
+  Wi-Fi. J2/J3 (+5 / -5 deg, correlated) wait for the next check.
+- **Second arm check (24 of 24, after the J1 gain):** 22 -> 10 mm rms, J1 now turns 1.035 (+-0.031)
+  per degree. The rest points outwards (+5 to +18 mm). Fit: J2 +5.4 deg (+-1.7), J3 -1 (+-3), marks
+  +7.4 mm further out (+-1.7) -> 4.7 mm rms; the first check gave J2 +5.4 and +6.3 mm too. J2 fixed:
+  servo 2 = -24.4 + J2, J2 >= 25 (nearest pick now 113 mm). Whether the +7 mm is the forearm (then
+  the jaws too) or only the marks: the pick test decides. ~+-3 deg of J1 play stays.
+- **Picks landed ~1 cm too far out.** Hover test: the closed gripper went 45 mm above 3 detected
+  labels; the camera located the jaw pads at the pads' height: +12.0, +9.5, +1.2 mm too far out
+  (mean +7.6), sideways +12.5 / +0.7 / -2.1 mm (J1 play). With both arm checks (+6.3, +7.4 mm for
+  the marks on the forearm) the forearm is 78 mm, not 71 by hand: tips 138 mm from J3. Changed in
+  firmware and HMI, flashed. Pick area now 124-193 mm (drawn on the camera view). The label size is
+  now taken from the camera model (labels were missed at 59 px against a fixed 100 px), and an ARM UP
+  button (J 57 / 25 / 0) takes the arm out of the picture.
+
+Next: lens with the webcam, paper on the table, then the arm check on the real arm. If the heads
+are lost in glare, a dark pen dot on each keeps the same reference point.
+
+## 2026-12-21: camera model and arm check with an ArUco marker
+
+Suggested by the professor: put a marker on the end effector and compare where the camera sees it
+with where forward kinematics (FK) says it is.
+
+- **Why the table map was not enough.** The calibration so far is one homography for one plane
+  (the label tops, z = 20). That is exact for labels anywhere in the picture, including off to
+  the side, because the calibration blocks and the picked blocks lie on the same plane. But the
+  marker on the arm is at 40–155 mm: read on the label plane it would be off by
+  d·Δh / H (d = distance from the point under the camera, H ≈ 350 mm camera height), e.g. 200 mm
+  off-centre and 100 mm higher → about 60 mm. So a full camera model was needed.
+- **Camera model** (`camera_model.py`): pinhole + lens distortion (k1, k2, p1, p2) from about
+  12 checkerboard views (`cv2.calibrateCamera`), and the camera's position in the arm frame from
+  the same board lying flat on the table at a measured spot (`solvePnP`). Each pixel becomes a
+  3-D ray; a label is where the ray meets z = 20, the marker where it meets the FK height.
+  `label_node` uses it instead of the table map once the camera is placed.
+- **Independent of the arm.** The camera is placed with the board, not with the arm. If the arm
+  placed the camera, the camera would soak up part of the FK error (a J1 offset looks exactly
+  like a turned camera) and the check would see less than there is.
+- **Marker** (`markers.py`, `marker_node.py`): printed ArUco (dictionary found automatically),
+  centre taken where the diagonals cross (the mean of the corners is pulled towards the nearer
+  side in perspective). It sits at the old end effector: 71 mm along the forearm from J3, 2 mm
+  above the forearm line (`MARKER_ALONG`, `MARKER_RISE` in config.py). The jaw opening does not
+  matter.
+- **Arm check** (`arm_check.py`, `widgets/arm_check_dialog.py`, button ARM CHECK): 24 joint poses,
+  4 base angles × 6 poses spread over reach and height, forearm at most 40° from horizontal (the
+  marker must face the camera), jaw tips at least 25 mm up. At each pose: wait 1.2 s, 6 steady
+  readings (< 1 px spread). Error = camera (x, y) at FK's height − FK (x, y).
+- **Limit:** a top camera sees sideways errors, not height: a height error moves the marker
+  along the ray. Height still needs the touch test.
+- **Kinematic calibration:** least squares over J1/J2/J3 offsets, upper-arm length and
+  forearm-to-marker length, gently pulled towards the measured values (±5° / ±5 mm) so numbers
+  the poses cannot see stay put. The result says how far each is off, with ±.
+- **Tested in simulation:** fake camera at 360 mm, slightly tilted, with lens distortion, drawing
+  the marker where an arm with J2 3° off would put it. The check showed 2.1 mm rms (worst
+  3.6 mm); the fit found J2 +2.9° and the error fell to 0.06 mm. Note: 3° on J2 only shows as about
+  2 mm sideways because most of it is in height.
+- **PLACE CAMERA FROM THE ARM:** after a check, the arm's marker poses can place the camera
+  instead (camera and arm then agree by construction, which is what picking needs).
+
+Next: lens calibration with the printed board, board on the table, run the check on the real
+arm, then put the fitted offsets into Config.hpp if they are clearly larger than their ±.
+
 ## 2026-12-20: platform and gripper length, typed joint angles
 
 - **Geometry.** The robot stands on a 40 mm platform and the gripper's length was not in the model.

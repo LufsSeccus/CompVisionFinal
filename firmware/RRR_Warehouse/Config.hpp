@@ -22,7 +22,9 @@ constexpr const char* FIRMWARE_VERSION = "2.1.10";   // 2.1: own Wi-Fi, updates 
 // Keep in step with rrr_arm_hmi/config.py and rrr_vision/table_map.py (ARM_*).
 constexpr double PLATFORM_H = 40.0;   // table -> underside of the robot base
 constexpr double SHOULDER_H = 42.0;   // underside of the robot base -> shoulder axis
-constexpr double FOREARM    = 71.0;   // elbow -> gripper mount
+// 78, not the 71 measured by hand: both arm checks put the X marks on the forearm 6-7 mm further out,
+// and hovering over 3 labels put the jaws 7.6 mm too far on average (2026-12-27).
+constexpr double FOREARM    = 78.0;   // elbow -> gripper mount
 constexpr double GRIPPER    = 60.0;   // gripper mount -> jaw tips
 constexpr double TOOL_RISE  = 20.0;   // forearm line -> jaws, perpendicular, on top (-J3 side)
 constexpr double LINK_D1 = PLATFORM_H + SHOULDER_H;   // table -> shoulder
@@ -33,7 +35,7 @@ constexpr double LINK_A3 = FOREARM + GRIPPER;         // elbow -> jaw tips, alon
 // Joint angles (deg).  theta2/theta3 are measured from vertical: J2 = J3 = 0 is the arm
 // pointing straight up; +J2 leans the upper arm forward, +J3 folds the forearm forward/down.
 //
-// Servo mapping:  servo_deg = offset + dir * joint_deg
+// Servo mapping:  servo_deg = offset + dir * gain * joint_deg   (gain 1 except J1, see there)
 // Servo horns are mounted so that straight up = about servo 0 deg (J2) / 180 deg (J3, mirrored). The whole servo
 // travel then goes to the useful side (lean forward, fold down) instead of half of it being
 // spent on leaning backwards: with 0 = servo 90 the elbow could bend only 90 deg, so the tip
@@ -42,23 +44,28 @@ constexpr double LINK_A3 = FOREARM + GRIPPER;         // elbow -> jaw tips, alon
 // offset 180, dir -1 (the limits below stay the same).
 // J1: photo from above, servo 1 at 90: the arm pointed 2 deg to its right of the base's centre line.
 // +J1 = left. The calibration points showed that a growing servo angle turns left, so dir is +1.
-constexpr double J1_OFFSET = 92.0; constexpr int J1_DIR = +1;
+// Arm check 2026-12-27 (camera on the X marks, 23 poses at J1 -30..+30): the base turned only
+// 0.707 deg per commanded deg (+-0.012), centred 4.8 deg to the right: errors up to 35 mm, 3.3 mm
+// rms once that is modelled. So servo = 92 + 1.414 * (J1 + 4.78) = 98.8 + 1.414 * J1.
+constexpr double J1_OFFSET = 98.8; constexpr int J1_DIR = +1; constexpr double J1_GAIN = 1.414;
 // Measured 2026-12-20 on a side photo with servo 2 at 0 and servo 3 at 180, after remounting both
 // horns: upper arm 19 (+-2) deg forward of vertical, last link in line with it (within 2-3 deg).
-constexpr double J2_OFFSET = -19.0; constexpr int J2_DIR = +1;
+// Arm checks 2026-12-27 (twice, camera on the X marks): the upper arm is 5.4 deg (+-1.7) further
+// forward than that, so servo 2 = -24.4 + J2.
+constexpr double J2_OFFSET = -24.4; constexpr int J2_DIR = +1;
 constexpr double J3_OFFSET = 180.0; constexpr int J3_DIR = -1;   // elbow servo turns the other way
 
 // Joint limits (deg): inside the servo travel, and short of the links hitting each other
 // (J3 150: forearm folded back to 30 deg from the upper arm) or the table (J2 120).
-constexpr double J1_MIN = -90.0, J1_MAX =  88.0;
-constexpr double J2_MIN =  19.0, J2_MAX = 120.0;   // 19 = servo 2 at 0
+constexpr double J1_MIN = -57.0, J1_MAX =  57.0;   // the servo's 0..180 at gain 1.414 (was -90..88)
+constexpr double J2_MIN =  25.0, J2_MAX = 120.0;   // 24.4 = servo 2 at 0
 constexpr double J3_MIN =   0.0, J3_MAX = 150.0;
 
-constexpr bool inServoRange(double off, int dir, double lo, double hi) {
-    return off + dir * lo >= 0.0 && off + dir * lo <= 180.0 &&
-           off + dir * hi >= 0.0 && off + dir * hi <= 180.0;
+constexpr bool inServoRange(double off, int dir, double lo, double hi, double gain = 1.0) {
+    return off + dir * gain * lo >= 0.0 && off + dir * gain * lo <= 180.0 &&
+           off + dir * gain * hi >= 0.0 && off + dir * gain * hi <= 180.0;
 }
-static_assert(inServoRange(J1_OFFSET, J1_DIR, J1_MIN, J1_MAX), "J1 limits outside servo travel");
+static_assert(inServoRange(J1_OFFSET, J1_DIR, J1_MIN, J1_MAX, J1_GAIN), "J1 limits outside servo travel");
 static_assert(inServoRange(J2_OFFSET, J2_DIR, J2_MIN, J2_MAX), "J2 limits outside servo travel");
 static_assert(inServoRange(J3_OFFSET, J3_DIR, J3_MIN, J3_MAX), "J3 limits outside servo travel");
 

@@ -2,6 +2,9 @@
 
     source ~/venvs/cv/bin/activate
     python training/train.py                     # v1 defaults: see --help
+    # CNN v4: public data + camera photos, photos split 50/50, epochs half public / half photos
+    python training/train.py --tablet-repeat 0 --camera-val-share 0.5 --camera-mix 0.5 \
+        --per-class 2000 --max-angle 180 --epochs 20 --out training/runs/v4
     # CNN v2: fine-tune v1-rot with the camera photos added
     python training/train.py --init training/runs/v1-rot/best.pt --max-angle 180 \
         --lr 3e-4 --epochs 10 --out training/runs/v2
@@ -68,6 +71,8 @@ def main():
     ap.add_argument("--tablet-repeat", type=int, default=10, help="how often each tablet image is used per epoch")
     ap.add_argument("--camera", default="~/handwriting_data/camera", help="camera photos ('' = none)")
     ap.add_argument("--camera-repeat", type=int, default=30, help="how often each photo is used per epoch")
+    ap.add_argument("--camera-mix", type=float, default=0.0,
+                    help="share of each epoch's training images that are camera photos (e.g. 0.5); sets the repeat")
     ap.add_argument("--camera-val-share", type=float, default=0.3, help="photos kept for validation")
     ap.add_argument("--camera-junk", default=str(Path(__file__).parent / "camera_junk.txt"),
                     help="photos with a broken 28x28 input, kept out")
@@ -91,6 +96,10 @@ def main():
     d = data.build(Path(args.datasets).expanduser(), args.tablet, args.holdout, args.per_class,
                    args.per_class_val, 0.2, args.seed, args.stress, args.camera or None,
                    args.camera_val_share, args.camera_junk)
+    if args.camera_mix > 0 and d["camera_train"] is not None:
+        n_pub = len(d["public_train"][1]) + len(d["tablet_train"][1]) * args.tablet_repeat
+        args.camera_repeat = max(1, round(args.camera_mix / (1 - args.camera_mix) * n_pub / len(d["camera_train"][1])))
+        print(f"camera mix {args.camera_mix:.0%}: each training photo used {args.camera_repeat}x per epoch", flush=True)
     parts = [(d["public_train"], 1), (d["tablet_train"], args.tablet_repeat)]
     if d["camera_train"] is not None:
         parts.append((d["camera_train"], args.camera_repeat))

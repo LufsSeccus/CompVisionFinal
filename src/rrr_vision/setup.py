@@ -25,6 +25,7 @@ setup(
             "calibrate_node = rrr_vision.calibrate_node:main",
             "label_node = rrr_vision.label_node:main",
             "capture_node = rrr_vision.capture_node:main",
+            "lens_calib_node = rrr_vision.lens_calib_node:main",
         ],
     },
 )

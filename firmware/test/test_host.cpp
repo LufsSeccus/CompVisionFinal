@@ -24,8 +24,8 @@ int main(){
   }
   printf("IK roundtrip: %d/%d solved, max pos err %.2e mm\n",ok,tot,maxerr);
   CHECK(maxerr<1e-6); CHECK(ok==tot);
-  // the old ring-shaped workspace: block tops (z 20) close to the base must be reachable now
-  CHECK(k.inverse({80,0,20},r0)==IkResult::Ok); CHECK(k.inverse({140,0,20},r0)==IkResult::Ok);
+  // block tops (z 20) near the inner edge of the pick area (J2 >= 25 and the 78 mm forearm push it to ~124 mm)
+  CHECK(k.inverse({125,0,20},r0)==IkResult::Ok); CHECK(k.inverse({140,0,20},r0)==IkResult::Ok);
   JointAngles r; CHECK(k.inverse({500,0,0},r)==IkResult::OutOfReach);
   CHECK(k.inverse({NAN,0,0},r)==IkResult::Invalid);
   Vec3 home=k.forward({0,30,60}); printf("home = %.2f %.2f %.2f\n",home.x,home.y,home.z);

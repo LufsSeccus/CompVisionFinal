@@ -450,6 +450,79 @@ reject threshold, layer-1 filters, feature maps, wrong predictions and `suspects
 drawings least like their label, worth checking). The model expects 28x28 white-on-black
 images prepared with `tools/handwriting/imaging.to_mnist()`, values 0..1.
 
+
+### The model and its parameters
+
+CNN v1 architecture (`training/model.py`, used by every run): 4 convolution layers in two
+VGG-style blocks, then 2 fully connected layers. Input 28x28x1 (white ink on black, normalised
+inside the model), output 7 scores (1 2 3 4 A B C; softmax outside). **467,623 trained
+parameters** (about 1.8 MB as float32), plus 384 BatchNorm running statistics (measured, not trained).
+
+| Layer | Output | Parameters | How |
+|---|---|---|---|
+| Conv 3x3, 32 filters + BatchNorm + ReLU | 28x28x32 | 288 + 64 | 32x1x3x3; no conv bias (BatchNorm removes it) |
+| Conv 3x3, 32 + BatchNorm + ReLU | 28x28x32 | 9,216 + 64 | 32x32x3x3 |
+| Max-pool 2x2 | 14x14x32 | 0 | |
+| Conv 3x3, 64 + BatchNorm + ReLU | 14x14x64 | 18,432 + 128 | 64x32x3x3 |
+| Conv 3x3, 64 + BatchNorm + ReLU | 14x14x64 | 36,864 + 128 | 64x64x3x3 |
+| Max-pool 2x2 | 7x7x64 | 0 | |
+| Fully connected 3,136 -> 128 + ReLU, Dropout 0.5 | 128 | 401,536 | 3136x128 + 128 |
+| Fully connected 128 -> 7 | 7 | 903 | 128x7 + 7 |
+| **Total** | | **467,623** | |
+
+The convolutions hold 64,800 (14 %), the first fully connected layer 401,536 (86 %): that layer
+is where the model can memorise, hence the dropout.
+
+### Training method (`training/train.py`, `data.py`, `augment.py`)
+
+- **Data sources:** MNIST digits 1-4, EMNIST ByClass capital A-C (public); tablet drawings from the
+  drawing server (`~/handwriting_data/mnist`, writers listed per run); camera photos of real labels
+  saved by `capture_node` (`~/handwriting_data/camera/mnist`, `training/camera_junk.txt` lists
+  unusable ones). Decorated and lowercase drawings (`training/stress.txt`) are never trained on.
+- **Same framing for every source:** `tools/handwriting/imaging.to_mnist()` crops the ink, fits it in
+  20x20, puts its centre of mass in the middle of 28x28 (as MNIST), values 0..1.
+- **Mixing:** each epoch = the public images + the tablet drawings repeated `--tablet-repeat` times +
+  the training photos repeated `--camera-repeat` times; `--camera-mix 0.5` sets that repeat so photos
+  make up half of every epoch.
+- **Augmentation, new for every batch:** rotation (+-25 deg, or +-180 with `--max-angle 180`: labels
+  lie at any angle and the node reads 16 rotations), shear +-0.2, scale 0.8-1.1, shift +-2 px; pen
+  thicker (15 %) or thinner (15 %); blur on half the images (sigma 0.3-1.2); faded ink (x0.6-1.0);
+  sensor noise on half (sd up to 0.08).
+- **Optimisation:** Adam, learning rate 1e-3 (3e-4 when fine-tuning from `--init`), cosine decay to 0
+  over all steps, batch 128, cross-entropy loss, `--epochs` (20 by default). CPU only, ~25-30 s per
+  epoch of ~30,000 images.
+- **Export:** best epoch's weights to `best.pt` and `model.onnx`, checked against OpenCV's `cv2.dnn`
+  (difference ~1e-5); the label node loads the ONNX file.
+
+### Validation method
+
+- **Validation sets, never trained on:** public = MNIST / EMNIST *test* sets (`--per-class-val`, 500
+  per class); tablet = 20 % of each class's drawings; camera = `--camera-val-share` of each class's
+  photos (random per class; `capture_node` never saves the same label twice without moving it).
+- **Held-out writer** (`--holdout`): all drawings of one person, never used for training *or* model
+  selection: the honest test of a new handwriting. **Stress set:** decorated / lowercase, reported only.
+- **Model selection:** after every epoch, the mean of the validation accuracies (public, tablet,
+  camera) - so 50 camera photos count as much as 3,500 MNIST images; the best epoch is kept. This makes
+  the chosen epoch's validation numbers slightly optimistic; the held-out writer is not.
+- **Reject threshold:** the lowest confidence at which the accepted *camera* validation labels reach
+  `--target-acc` (99 %); below it a label goes to the reject bin (or is read again).
+- **Reported per run** (`metrics.json`, figures): accuracy and confusion matrix per set, accuracy
+  vs. threshold, training curves, the wrong predictions, layer-1 filters and feature maps.
+
+### Runs so far
+
+| Run | Trained on | Camera photos in validation | Camera accuracy | Public | Tablet | Held-out writer |
+|---|---|---|---|---|---|---|
+| v1-rot | public + tablet, +-180 deg | - | - | 96.8 % | 88.7 % | 92.3 % |
+| v2 | v1-rot fine-tuned + 72 photos | 30 | 76.7 % | 96.7 % | 91.5 % | 94.2 % |
+| v3-public | public only | all 102 | 68.6 % (swung 38-69 %) | 94.6 % | 76.6 % | 92.3 % |
+| **v4 (in use)** | public + 52 photos, every epoch half public / half photos (no tablet) | other 50 | **86.0 %** (steady 80-90 % from epoch 6) | 96.1 % | 90.4 % | **96.2 %** |
+
+v3-public showed the domain gap: scanned pen strokes do not teach the model marker on ruled paper
+seen by a phone at ~42 px (1 read as 4, B as A/4/3). See docs/DEVLOG.md. v4: the photos fix most of it (1, 2, 4, C all right; 3 4/7, A 7/9, B
+5/7 on the unseen half). Its 99 % reject threshold is 0.999 and rejects 60 % of the validation
+photos: with 50 photos a few confident mistakes set it; more photos will bring it down.
+
 ## Tests
 
 ```bash

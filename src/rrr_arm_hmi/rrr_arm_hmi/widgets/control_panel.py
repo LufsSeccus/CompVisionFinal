@@ -225,18 +225,22 @@ class ControlPanel(QGroupBox):
         # --- home / stop ---------------------------------------------------------
         hs = QHBoxLayout()
         self.home_btn = QPushButton("HOME")
+        self.up_btn = QPushButton("ARM UP")
+        self.up_btn.setToolTip("Upright and turned to its left, out of the camera picture, so it hides no label")
         self.stop_btn = QPushButton("STOP  (Esc)")
         self.stop_btn.setToolTip("Controlled stop: the arm holds its current position")
         hs.addWidget(self.home_btn)
+        hs.addWidget(self.up_btn)
         hs.addWidget(self.stop_btn)
         outer.addLayout(hs)
         self.home_btn.clicked.connect(self._home)
+        self.up_btn.clicked.connect(self._up)
         self.stop_btn.clicked.connect(lambda: self._send_logged("STOP", self.link.stop))
         outer.addStretch(1)
 
         self._motion_widgets = [*self.joint_spins, self.joint_btn, self.tx, self.ty, self.tz, self.copy_btn, self.lin_btn, self.ptp_btn,
                                 *self.jog_btns, *self.jog_mode_btns, *self.jog_frame_btns, self.open_btn, self.close_btn, self.grip_slider,
-                                self.grip_set, self.grip_save, self.speed, self.speed_set, self.home_btn]
+                                self.grip_set, self.grip_save, self.speed, self.speed_set, self.home_btn, self.up_btn]
         self._check_target()
         self._check_joints()
         self.set_interlock(False, "UNKNOWN")
@@ -356,6 +360,12 @@ class ControlPanel(QGroupBox):
     def _home(self):
         if self._confirm("Confirm motion", "Move the arm to the HOME pose?\n\nWorkspace clear?"):
             self._send_logged("HOME", self.link.home)
+
+    def _up(self):
+        if self._confirm("Confirm motion", "Move the arm upright and to its left, out of the camera picture?\n\n"
+                                           "Workspace clear?"):
+            self._send_logged("ARM UP (J " + " / ".join(f"{v:.0f}" for v in C.UP_POSE) + ")",
+                              lambda: self.link.joint(*C.UP_POSE))
 
     JOG_LABELS = ((("R", "out", "in"), ("θ", "left", "right"), ("H", "up", "down")),
                   (("J1", "left", "right"), ("J2", "fwd", "back"), ("J3", "down", "up")))

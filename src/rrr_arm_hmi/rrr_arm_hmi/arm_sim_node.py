@@ -176,7 +176,7 @@ class Arm:
 
     def snapshot(self):
         with self.lock:
-            servo = [max(0, min(180, off + d * v)) for (off, d), v in zip(OFFSETS, (self.q.j1, self.q.j2, self.q.j3))]
+            servo = [max(0, min(180, off + d * k * v)) for (off, d), k, v in zip(OFFSETS, C.SERVO_GAIN, (self.q.j1, self.q.j2, self.q.j3))]
             return {
                 "q": (self.q.j1, self.q.j2, self.q.j3), "pos": self.pos, "grip": self.grip,
                 "status": {

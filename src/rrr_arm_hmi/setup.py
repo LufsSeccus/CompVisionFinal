@@ -8,6 +8,8 @@ setup(
     name=package_name,
     version="2.0.0",
     packages=find_packages(exclude=["test"]),
+    package_data={"rrr_arm_hmi": ["data/*.urdf"]},
+    include_package_data=True,
     data_files=[
         ("share/ament_index/resource_index/packages", ["resource/" + package_name]),
         ("share/" + package_name, ["package.xml"]),
@@ -23,6 +25,7 @@ setup(
         "console_scripts": [
             "hmi_node = rrr_arm_hmi.hmi_node:main",
             "arm_sim_node = rrr_arm_hmi.arm_sim_node:main",
+            "so101_node = rrr_arm_hmi.so101_node:main",
         ],
     },
 )

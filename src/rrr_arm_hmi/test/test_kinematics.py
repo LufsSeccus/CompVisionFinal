@@ -51,9 +51,9 @@ def test_cylindrical_jog():
 
 
 def test_home_tip_position():
-    # forearm horizontal at HOME: 40 + 42 + 75 cos30 + 20 on top = 167 mm
+    # forearm horizontal at HOME: 40 + 42 + 75 cos30 + 20 on top = 167 mm; out 75 sin30 + 138
     x, y, z = K.forward(K.Joints(0, 30, 60))
-    assert abs(x - 168.5) < 0.01 and y == 0 and abs(z - 166.95) < 0.01
+    assert abs(x - 175.5) < 0.01 and y == 0 and abs(z - 166.95) < 0.01
 
 
 def test_drawn_arm_ends_at_the_tip():

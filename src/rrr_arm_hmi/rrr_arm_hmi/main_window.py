@@ -6,10 +6,10 @@ Layout (ISA-101: fixed, consistent positions; most important info top-left):
   | HEADER: title | LINK | ARM NAMESPACE | ARM STATE | FAULT | DATE/TIME|
   | ALARM BANNER (most important unacked alarm)            [ACK ALL]    |
   +------------------------------------------+--------------------------+
-  | CAMERA (sensor_msgs/Image from vision)   | CAMERA AND ARM           |
-  |                                          | (calibrate, pick test)   |
-  +------------------------------------------+ MANUAL CONTROL, VALUES   |
-  | END-EFFECTOR SCHEMATIC (top | side)      |                          |
+  | CAMERA (sensor_msgs/Image from vision)   | [OPERATION] [MANUAL]     |
+  |                                          | OPERATION: camera/arm    |
+  |                                          |  jobs, values, connection|
+  |                                          | MANUAL: moves, jog, grip |
   +------------------------------------------+--------------------------+
   | ALARMS / EVENT JOURNAL                              | E-STOP | RESET |
   +---------------------------------------------------------------------+
@@ -20,17 +20,17 @@ import sys
 
 from PyQt5.QtCore import QProcess, Qt
 from PyQt5.QtGui import QKeySequence
-from PyQt5.QtWidgets import (QApplication, QFrame, QGroupBox, QHBoxLayout, QMainWindow, QPushButton,
-                             QScrollArea, QShortcut, QSplitter, QVBoxLayout, QWidget)
+from PyQt5.QtWidgets import (QGridLayout, QApplication, QFrame, QGroupBox, QHBoxLayout, QMainWindow, QPushButton,
+                             QScrollArea, QShortcut, QSplitter, QTabWidget, QVBoxLayout, QWidget)
 
 from . import config as C
-from . import kinematics as K
 from .alarms import AlarmManager, Priority
 from .arm_link import ArmLink, LinkState
 from .camera import FrameSource, NullCameraSource
 from .protocol import Ack, Telemetry
 from .widgets.alarm_banner import AlarmBanner
 from .widgets.alarm_table import AlarmTable
+from .widgets.arm_check_dialog import ArmCheckDialog
 from .widgets.calib_dialog import CalibDialog
 from .widgets.camera_view import CameraView
 from .widgets.connection_panel import ConnectionPanel
@@ -38,7 +38,6 @@ from .widgets.control_panel import ControlPanel
 from .widgets.header_bar import HeaderBar
 from .widgets.pick_dialog import PickDialog
 from .widgets.process_panel import ProcessPanel
-from .widgets.workspace_view import WorkspaceView
 
 
 class MainWindow(QMainWindow):
@@ -55,7 +54,6 @@ class MainWindow(QMainWindow):
         self.header = HeaderBar()
         self.banner = AlarmBanner(self.alarms)
         self.camera_view = CameraView()
-        self.workspace = WorkspaceView()
         self.conn = ConnectionPanel()
         self.conn.set_namespace(link.namespace)
         self.process = ProcessPanel()
@@ -64,18 +62,26 @@ class MainWindow(QMainWindow):
 
         # camera jobs in their own windows, so jogging and E-STOP stay usable next to them
         self.tools = QGroupBox("CAMERA AND ARM")
-        tl = QHBoxLayout(self.tools)
+        tl = QGridLayout(self.tools)
         tl.setContentsMargins(6, 10, 6, 6)
         self.calib_btn = QPushButton("CALIBRATE CAMERA")
         self.calib_btn.setToolTip("Match camera pixels to arm positions (opens its own window)")
         self.pick_btn = QPushButton("PICK TEST")
         self.pick_btn.setToolTip("Lift one labelled block and put it back, step by step")
-        tl.addWidget(self.calib_btn)
-        tl.addWidget(self.pick_btn)
+        self.check_btn = QPushButton("ARM CHECK")
+        self.check_btn.setToolTip("Camera model (checkerboard) and how far the arm is from its kinematics "
+                                  "(ArUco marker on the forearm)")
+        tl.addWidget(self.pick_btn, 0, 0, 1, 2)            # the one used most, full width
+        tl.addWidget(self.calib_btn, 1, 0)
+        tl.addWidget(self.check_btn, 1, 1)
+        for b in (self.pick_btn, self.calib_btn, self.check_btn):
+            b.setMinimumHeight(40)
         self.calib = QProcess(self)
         self.calib.setProcessChannelMode(QProcess.ForwardedChannels)
         self.pick = PickDialog(self.link, self.alarms, self)
         self.auto = CalibDialog(self.link, self.alarms, self)
+        self.check = ArmCheckDialog(self.link, self.alarms, self)
+        self.sequences = (self.pick, self.auto, self.check)
 
         self.estop_btn = QPushButton("E-STOP")
         self.estop_btn.setObjectName("estop")
@@ -89,27 +95,28 @@ class MainWindow(QMainWindow):
         # ---------------------------------------------------------------- layout
         left = QSplitter(Qt.Vertical)
         left.addWidget(self.camera_view)
-        left.addWidget(self.workspace)
-        left.setStretchFactor(0, 3)
-        left.setStretchFactor(1, 2)
+        left.setStretchFactor(0, 1)
 
-        right = QWidget()
-        rl = QVBoxLayout(right)
-        rl.setContentsMargins(0, 0, 0, 0)
-        # most used first: the controls, then the values, then the (set-once) connection
-        rl.addWidget(self.tools)
-        rl.addWidget(self.control)
-        rl.addWidget(self.process)
-        rl.addWidget(self.conn)
-        rl.addStretch(1)
-        # The right column is taller than a 1080p screen leaves for it (~1380 px with the
-        # header and alarm list). In a plain layout Qt then squeezes every widget below its
-        # size and they overlap; in a scroll area they keep their size and the column scrolls.
-        right_scroll = QScrollArea()
-        right_scroll.setWidget(right)
-        right_scroll.setWidgetResizable(True)
-        right_scroll.setFrameShape(QFrame.NoFrame)
-        right_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        # Right column in two tabs: OPERATION (the camera/arm jobs, the values, the connection) and
+        # MANUAL (typed moves, jog, gripper, speed, home). E-STOP and RESET stay outside the tabs.
+        # Each tab scrolls: in a plain layout Qt squeezes widgets below their size and they overlap.
+        def scrolled(*widgets):
+            page = QWidget()
+            pl = QVBoxLayout(page)
+            pl.setContentsMargins(0, 0, 0, 0)
+            for w in widgets:
+                pl.addWidget(w)
+            pl.addStretch(1)
+            area = QScrollArea()
+            area.setWidget(page)
+            area.setWidgetResizable(True)
+            area.setFrameShape(QFrame.NoFrame)
+            area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            return area
+
+        right_scroll = QTabWidget()
+        right_scroll.addTab(scrolled(self.tools, self.process, self.conn), "OPERATION")
+        right_scroll.addTab(scrolled(self.control), "MANUAL")
         right_scroll.setMinimumWidth(450)
         right_scroll.setMaximumWidth(540)
 
@@ -158,6 +165,8 @@ class MainWindow(QMainWindow):
         self.calib.finished.connect(self._calibration_closed)
         self.pick_btn.clicked.connect(lambda: self._open(self.pick))
         self.pick.running_changed.connect(self._on_sequence_running)
+        self.check_btn.clicked.connect(lambda: self._open(self.check))
+        self.check.running_changed.connect(self._on_sequence_running)
 
         QShortcut(QKeySequence(Qt.Key_Escape), self, activated=self._stop_key)
         QShortcut(QKeySequence(Qt.Key_F9), self, activated=self.alarms.ack_all)
@@ -166,7 +175,6 @@ class MainWindow(QMainWindow):
         # camera: ROS image topic from the vision node (empty until it exists)
         self.camera = camera or NullCameraSource()
         self.camera_view.attach(self.camera)
-        self.camera.markers_ready.connect(self.workspace.set_markers)
         self.camera.start()
 
         self.alarms.log("SYSTEM", f"HMI started, waiting for arm on {self.link.endpoint}")
@@ -191,7 +199,6 @@ class MainWindow(QMainWindow):
             self._last_state = None
             self.header.set_arm_state("UNKNOWN", "NONE")
             self.process.clear()
-            self.workspace.update_pose(None, None, None)
         self._update_interlocks("UNKNOWN" if not online else (self._last_state or "UNKNOWN"))
 
     # ---------------------------------------------------------------- telemetry
@@ -199,7 +206,6 @@ class MainWindow(QMainWindow):
         self.header.set_arm_state(t.state, t.fault)
         self.process.update_telemetry(t)
         self.control.update_telemetry(t)
-        self.workspace.update_pose(K.Joints(*t.q), t.pos, t.tgt if t.state == "MOVING" else None)
 
         self.alarms.set_condition("ESTOP", t.state == "ESTOP",
                                   "Emergency stop active — press RESET to release", Priority.HIGH)
@@ -249,19 +255,20 @@ class MainWindow(QMainWindow):
     def _on_sequence_running(self, running: bool):
         self.control.release_all()
         self.control.setEnabled(not running)    # no jogging into a running sequence; E-STOP and Esc work
-        # only one of pick test and calibration at a time
-        self.pick_btn.setEnabled(not running)
-        self.calib_btn.setEnabled(not running)
-        other = self.auto if self.sender() is self.pick else self.pick
-        other.setEnabled(not running)
+        # only one of pick test, calibration and arm check at a time
+        for b in (self.pick_btn, self.calib_btn, self.check_btn):
+            b.setEnabled(not running)
+        for d in self.sequences:
+            if d is not self.sender():
+                d.setEnabled(not running)
 
     # ---------------------------------------------------------------- safety
     def _estop(self):
         self.control.release_all()
         if self.link.estop():
             self.alarms.log("OPERATOR", "E-STOP pressed")
-        self.pick.abort("E-STOP")
-        self.auto.abort("E-STOP")
+        for d in self.sequences:
+            d.abort("E-STOP")
 
     def _reset(self):
         if self.link.reset():
@@ -271,8 +278,8 @@ class MainWindow(QMainWindow):
         self.control.release_all()
         if self.link.stop():
             self.alarms.log("OPERATOR", "STOP (Esc)")
-        self.pick.abort("stopped by you")
-        self.auto.abort("stopped by you")
+        for d in self.sequences:
+            d.abort("stopped by you")
 
     def _on_app_state(self, state):
         if state != Qt.ApplicationActive:
@@ -280,8 +287,8 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, ev):
         self.control.release_all()
-        self.pick.close()
-        self.auto.close()
+        for d in self.sequences:
+            d.close()
         if self.calib.state() != QProcess.NotRunning:
             self.calib.terminate()
             self.calib.waitForFinished(2000)

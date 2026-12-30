@@ -17,8 +17,13 @@ Publishes   /vision/labels            std_msgs/String, JSON list, one entry per 
 Parameters
   model           CNN (ONNX), default training/runs/v2/model.onnx in the repo
   rotations       read each label at this many angles and average (default 16, 1 = off)
-  calibration     table map from calibrate_node (default ~/.ros/rrr_vision/calibration.yaml),
-                  for x/y in mm
+  camera          camera model from lens_calib_node / the HMI arm check (default
+                  ~/.ros/rrr_vision/camera.yaml). When it has a camera position, x/y come from it:
+                  the ray through the label centre meets the plane z = label_z, right for any
+                  place in the picture and any block height. Else the table map is used:
+  calibration     table map from calibrate_node / automatic calibration (default
+                  ~/.ros/rrr_vision/calibration.yaml), for x/y in mm on its own plane only
+  label_z         height of the label tops in mm (default 20 = block height)
   side_px         expected label side in full-frame pixels (default 100; 60 to 150 px are
                   accepted: 72-91 px with the webcam, 77-132 px with the phone)
   side_from_calibration   derive side_px from label_mm and the calibration's scale instead
@@ -43,7 +48,18 @@ from std_msgs.msg import String
 
 from rrr_vision.cnn import DEFAULT_MODEL, Cnn
 from rrr_vision.labels import find_labels
+from rrr_vision.camera_model import DEFAULT_PATH as CAMERA_PATH, CameraModel
 from rrr_vision.table_map import ARM_MODEL, DEFAULT_PATH, TableMap
+
+
+class PlaneMap:
+    """The camera model on one plane, with the same to_mm() as a TableMap."""
+
+    def __init__(self, cam: CameraModel, z_mm: float):
+        self.cam, self.z = cam, z_mm
+
+    def to_mm(self, uv, image_size=None):
+        return self.cam.to_plane(uv, self.z, image_size)
 
 
 def draw(frame, labels, readings, min_conf, rejects=()):
@@ -68,6 +84,8 @@ class LabelNode(Node):
         self.declare_parameter("model", str(DEFAULT_MODEL))
         self.declare_parameter("rotations", 16)
         self.declare_parameter("calibration", str(DEFAULT_PATH))
+        self.declare_parameter("camera", str(CAMERA_PATH))
+        self.declare_parameter("label_z", 20.0)
         self.declare_parameter("label_mm", 20.0)
         self.declare_parameter("side_px", 100.0)
         self.declare_parameter("side_from_calibration", False)
@@ -81,8 +99,10 @@ class LabelNode(Node):
         self.label_mm = float(gp("label_mm"))
         self.side_px_default = float(gp("side_px"))
         self.side_from_cal = bool(gp("side_from_calibration"))
-        self.map = None
+        self.map, self.table, self.plane = None, None, None
+        self.label_z = float(gp("label_z"))
         self.cal_path, self.cal_stamp = Path(gp("calibration")).expanduser(), -1
+        self.cam_path, self.cam_stamp = Path(gp("camera")).expanduser(), -1
         self._load_calibration()
         self.create_timer(1.0, self._load_calibration)      # picks up a new calibration by itself
         self.get_logger().info(f"CNN {self.cnn.path}")
@@ -93,13 +113,49 @@ class LabelNode(Node):
         self._times = []
 
     def _load_calibration(self):
-        """Load the calibration when its file is new or has changed."""
+        """Load the camera model / table map when a file is new or has changed. The camera model
+        wins when it has a camera position."""
+        self._load_camera()
+        self._load_table()
+        was = self.map
+        self.map = self.plane or self.table
+        if self.map is not was:
+            what = ("camera model" if self.map is self.plane else "table map" if self.map else "nothing")
+            self.get_logger().info(f"label positions from: {what}")
+
+    def _load_camera(self):
+        stamp = self.cam_path.stat().st_mtime_ns if self.cam_path.exists() else 0
+        if stamp == self.cam_stamp:
+            return
+        self.cam_stamp, self.plane = stamp, None
+        if not stamp:
+            return
+        try:
+            cam = CameraModel.load(self.cam_path)
+        except Exception as e:
+            self.get_logger().warn(f"cannot read {self.cam_path} ({e}), trying again")
+            self.cam_stamp = -1
+            return
+        if not cam.placed:
+            self.get_logger().info(f"{self.cam_path}: lens only, no camera position yet")
+            return
+        model = cam.info.get("arm_model")
+        if model is not None and model != ARM_MODEL:      # placed by the arm: its mm need that geometry
+            self.get_logger().error(f"{self.cam_path} was placed with another arm geometry ({model}, now "
+                                    f"{ARM_MODEL}): not used")
+            return
+        self.plane = PlaneMap(cam, self.label_z)
+        c = cam.centre
+        self.get_logger().info(f"camera model {self.cam_path} ({cam.info.get('pose_from')}): camera at "
+                               f"{c[0]:.0f}, {c[1]:.0f}, {c[2]:.0f} mm; labels at z {self.label_z:g}")
+
+    def _load_table(self):
         stamp = self.cal_path.stat().st_mtime_ns if self.cal_path.exists() else 0
         if stamp == self.cal_stamp:
             return
-        self.cal_stamp, self.map = stamp, None
+        self.cal_stamp, self.table = stamp, None
         if not stamp:
-            self.get_logger().warn(f"no calibration at {self.cal_path}: labels get pixels only")
+            self.get_logger().warn(f"no calibration at {self.cal_path}")
             return
         try:
             m = TableMap.load(self.cal_path)
@@ -113,20 +169,30 @@ class LabelNode(Node):
                 f"({m.info.get('arm_model', 'before the platform/gripper lengths')}, now {ARM_MODEL}): "
                 "its mm are wrong. Labels get pixels only - calibrate again")
             return
-        self.map = m
+        self.table = m
         self.get_logger().info(f"calibration {self.cal_path} ({m.info.get('model', 'homography')}, "
                                f"leave-one-out {m.info.get('loo_rms_mm')} mm)")
 
     def side_px(self, size) -> float:
         """Expected label side in pixels of a frame of this size: from the calibration's scale
-        at the image centre, else the parameter."""
-        if self.map is None or not self.side_from_cal:
+        at the image centre, else the parameter. Always from a placed camera model: a fixed
+        size breaks whenever the camera moves (labels were ~100 px, at 350 mm they are ~60)."""
+        if self.map is None or not (self.side_from_cal or self.map is self.plane):
             return self.side_px_default
         w, h = size
         c = np.array([[w / 2, h / 2], [w / 2 + 50, h / 2], [w / 2, h / 2 + 50]])
         mm = self.map.to_mm(c, (w, h))
         mm_per_px = (np.linalg.norm(mm[1] - mm[0]) + np.linalg.norm(mm[2] - mm[0])) / 100.0
         return self.label_mm / mm_per_px if mm_per_px > 0 else self.side_px_default
+
+    def _right_size(self, lbl, size) -> bool:
+        """With a placed camera: the label's sides, measured in mm on the label plane, must be about
+        label_mm (20): 16-24 mm. Other bright squares (paper scraps, glare, parts) mostly fail."""
+        if self.map is None or self.map is not self.plane:
+            return True
+        c = self.plane.to_mm(np.asarray(lbl.corners, float), size)
+        sides = [float(np.linalg.norm(c[i] - c[(i + 1) % 4])) for i in range(4)]
+        return 0.8 * self.label_mm <= min(sides) and max(sides) <= 1.2 * self.label_mm
 
     def _on_frame(self, msg: CompressedImage):
         t0 = time.monotonic()
@@ -135,6 +201,7 @@ class LabelNode(Node):
             return
         h, w = frame.shape[:2]
         labels, rejects = find_labels(frame, self.side_px((w, h)), with_rejects=True)
+        labels = [l for l in labels if self._right_size(l, (w, h))]
         glyphs = [l.glyph28 for l in labels if l.glyph28 is not None]
         probs = iter(self.cnn.probabilities(glyphs)) if glyphs else iter(())
         readings, out = [], []

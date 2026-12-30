@@ -1,7 +1,7 @@
 """Process values: TCP position, target, joints (with range bars), gripper, speed."""
 from __future__ import annotations
 
-from PyQt5.QtWidgets import QGridLayout, QGroupBox, QProgressBar, QVBoxLayout
+from PyQt5.QtWidgets import QGridLayout, QGroupBox, QProgressBar, QVBoxLayout, QWidget
 
 from .. import config as C
 from ..protocol import Telemetry
@@ -19,7 +19,7 @@ class ProcessPanel(QGroupBox):
         # --- TCP actual vs target -------------------------------------------
         g = QGridLayout()
         g.setHorizontalSpacing(6)
-        g.addWidget(caption(""), 0, 0)
+        g.addWidget(QWidget(), 0, 0)            # blank corner (an empty label could size itself wrongly)
         g.addWidget(caption("ACTUAL"), 0, 1)
         g.addWidget(caption("TARGET"), 0, 2)
         self.pos, self.tgt = [], []

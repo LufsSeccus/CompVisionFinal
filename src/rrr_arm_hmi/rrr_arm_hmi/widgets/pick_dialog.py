@@ -1,15 +1,24 @@
 """Pick test window: choose a label the camera sees, then lift that block and put it back, one
-confirmed step at a time or in one go. Steps and checks: pick_sequence.py."""
+confirmed step at a time or in one go. Steps and checks: pick_sequence.py.
+
+Line-up steps close the loop with the camera: the X marks on the gripper show where the arm really
+is; the jaws' offset from the label (pick_sequence.jaw_error) moves every later position of this
+block the other way, and the move is sent again until the jaws are within LINE_UP_MM."""
 from __future__ import annotations
 
 import json
 import math
 import time
 
+import cv2
+import numpy as np
+
 from PyQt5.QtCore import Qt, QTimer, pyqtSignal
 from PyQt5.QtWidgets import (QAbstractItemView, QDialog, QDoubleSpinBox, QGridLayout, QHBoxLayout,
                              QHeaderView, QLabel, QListWidget, QPushButton, QTableWidget,
                              QTableWidgetItem, QVBoxLayout)
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import CompressedImage
 from std_msgs.msg import String
 
 from .. import config as C
@@ -21,6 +30,10 @@ from .common import caption
 
 COLUMNS = ("LABEL", "SURE", "X mm", "Y mm", "DISTANCE", "TURNED")
 STALE_S = 2.0
+LOOK_SETTLE_S = 1.2       # after arriving: servos stop shaking
+LOOK_READINGS = 3
+LOOK_TIMEOUT_S = 10.0     # 3 readings at ~0.6 s each (X search) after settling
+WIDE_MM, ALONG_MM = 50.0, 60.0          # search for the X marks around FK (as the arm check)
 
 
 class PickDialog(QDialog):
@@ -39,6 +52,9 @@ class PickDialog(QDialog):
         self.auto = False
         self.active = False
         self.show_result = False              # last pick's outcome stays until the next choice
+        self.look = None                      # running line-up: {"t0", "got", "frame"}
+        self.tries = {}                       # line-up step index -> corrections sent
+        self.cam = None
 
         v = QVBoxLayout(self)
         v.setSpacing(8)
@@ -89,10 +105,12 @@ class PickDialog(QDialog):
         self.stop_btn.clicked.connect(lambda: self.abort("stopped by you"))
 
         self.sub = link.node.create_subscription(String, "/vision/labels", self._on_labels, 10)
+        self.sub_img = link.node.create_subscription(CompressedImage, "/camera/image_full/compressed",
+                                                     self._on_full, qos_profile_sensor_data)
         self.link.telemetry.connect(self._on_telemetry)
         self.link.ack.connect(self._on_ack)
         self.link.state_changed.connect(self._on_link)
-        self.timer = QTimer(self, interval=500, timeout=self._refresh)
+        self.timer = QTimer(self, interval=500, timeout=lambda: (self._refresh(), self._look_timeout()))
         self.timer.start()
         self._say("Put a labelled block in view and select it above.")
         self._refresh()
@@ -188,7 +206,7 @@ class PickDialog(QDialog):
     # ------------------------------------------------------------ running
     def _buttons(self):
         t = self.link.last
-        ready = (bool(self.steps) and self.watch is None and self.link.is_online
+        ready = (bool(self.steps) and self.watch is None and self.look is None and self.link.is_online
                  and t is not None and t.state == "IDLE")
         self.step_btn.setEnabled(ready)
         self.all_btn.setEnabled(ready)
@@ -206,7 +224,9 @@ class PickDialog(QDialog):
             self._plan()                      # from where the block was seen last
             if not self.steps:
                 return
-            self.show_result, self.active = False, True
+            if any(st.look for st in self.steps) and not self._load_camera():
+                return
+            self.show_result, self.active, self.tries = False, True, {}
             self.running_changed.emit(True)
             self.alarms.log("OPERATOR", f"Pick test at ({self.target[0]:.0f}, {self.target[1]:.0f}) mm")
         self._start_step()
@@ -215,6 +235,10 @@ class PickDialog(QDialog):
         s = self.steps[self.next]
         self._mark(self.next, "▶")
         self._say(f"Step {self.next + 1} of {len(self.steps)}: {s.text}")
+        if s.look:
+            self.look = {"t0": time.monotonic(), "got": [], "frame": None}
+            self._buttons()
+            return
         self.watch = S.StepWatch(s)
         sent = (self.link.grip(s.grip) if s.tip is None else
                 self.link.move(*s.tip, S.SPEED) if s.straight else self.link.movej(*s.tip))
@@ -229,10 +253,13 @@ class PickDialog(QDialog):
         if res == "running":
             return
         if res != "done":
-            self.abort(res)
+            self.abort(res, park=True)
             return
-        self._mark(self.next, "✔")
         self.watch = None
+        self._step_done()
+
+    def _step_done(self, sign: str = "✔"):
+        self._mark(self.next, sign)
         self.next += 1
         if self.next == len(self.steps):
             self._finish("Done: the block was lifted and put back.")
@@ -242,25 +269,95 @@ class PickDialog(QDialog):
             self._say(f"Step {self.next} done. Next: {self.steps[self.next].text}")
         self._buttons()
 
+    # ------------------------------------------------------------ line up with the camera
+    def _load_camera(self) -> bool:
+        from rrr_vision.camera_model import DEFAULT_PATH, CameraModel
+        try:
+            self.cam = CameraModel.load(DEFAULT_PATH)
+        except Exception as e:
+            self.cam = None
+            self._say(f"No camera model for the line-up ({e}). Place the camera in ARM CHECK first.", True)
+            return False
+        if not self.cam.placed:
+            self._say("The camera is not placed: lay the ArUco paper and press H in the camera tool first.", True)
+            return False
+        return True
+
+    def _on_full(self, m):
+        k = self.look
+        if k is None or not self.active or time.monotonic() - k["t0"] < LOOK_SETTLE_S or self.link.last is None:
+            return
+        from .. import arm_check as A
+        from rrr_vision.bolts import find_marked_pair
+        img = cv2.imdecode(np.frombuffer(bytes(m.data), np.uint8), cv2.IMREAD_COLOR)
+        if img is None:
+            return
+        frame = (img.shape[1], img.shape[0])
+        q = tuple(self.link.last.q)
+        a, b = self.cam.to_px(A.bolts_fk(q), frame)
+        mm = float(np.hypot(*(b - a))) / C.BOLT_GAP
+        f = find_marked_pair(img, a, b, WIDE_MM * mm, ALONG_MM * mm)
+        if f is None:
+            return
+        k["got"].append(f["mid"])
+        k["frame"], k["q"] = frame, q
+        if len(k["got"]) >= LOOK_READINGS:
+            self._judge(tuple(np.mean(k["got"], axis=0)), k)
+
+    def _judge(self, mid, k):
+        self.look = None
+        ex, ey = S.jaw_error(k["q"], mid, k["frame"], self.cam, self.target)
+        off = math.hypot(ex, ey)
+        n = self.tries.get(self.next, 0)
+        if off <= S.LINE_UP_MM:
+            self._say(f"Lined up: jaws {off:.1f} mm from the label.")
+            self._step_done()
+        elif n >= S.LINE_UP_TRIES:
+            self.alarms.log("SYSTEM", f"Pick test: line-up left {off:.1f} mm after {n} corrections")
+            self._say(f"Still {off:.1f} mm off after {n} corrections; going on.")
+            self._step_done("!")
+        else:
+            self.tries[self.next] = n + 1
+            S.shift(self.steps, self.next - 1, -ex, -ey)     # the move before and everything after
+            self.alarms.log("SYSTEM", f"Pick test: jaws {off:.1f} mm off (x {ex:+.1f}, y {ey:+.1f}), correcting")
+            self.next -= 1
+            self._start_step()
+            self._say(f"Jaws {off:.1f} mm off (x {ex:+.1f}, y {ey:+.1f} mm): moving back over the label "
+                      f"(correction {n + 1} of {S.LINE_UP_TRIES})…")
+        self._buttons()
+
+    def _look_timeout(self):
+        k = self.look
+        if k is not None and self.active and time.monotonic() - k["t0"] > LOOK_TIMEOUT_S:
+            self.look = None
+            self.abort("the X marks on the gripper were not seen (papers on the gear bolts? arm in view?)", park=True)
+
     def _on_ack(self, a):
         if self.watch is not None and not a.ok:
-            self.abort(f"the arm refused: {a.msg}")
+            self.abort(f"the arm refused: {a.msg}", park=True)
 
     def _on_link(self, _state):
         if self.active and not self.link.is_online:
             self.abort("connection to the arm lost")
 
-    def abort(self, why: str):
+    def abort(self, why: str, park: bool = False):
+        """park: the pick failed by itself (not STOP / E-STOP / window / link): after stopping, fold
+        the arm to ARM UP, out of the picture and away from the blocks."""
         if not self.active:
             return
         self.link.stop()
         if self.next < len(self.steps):
             self._mark(self.next, "✖")
-        self._finish(f"Stopped at step {min(self.next + 1, len(self.steps))}: {why}. "
-                     "The arm holds its position.", bad=True)
+        where = "The arm holds its position."
+        if park:
+            QTimer.singleShot(600, lambda: self.link.joint(*C.UP_POSE))
+            where = "The arm goes to ARM UP."
+            self.alarms.log("SYSTEM", "Pick test failed: arm to ARM UP")
+        self._finish(f"Stopped at step {min(self.next + 1, len(self.steps))}: {why}. {where}", bad=True)
 
     def _finish(self, text: str, bad: bool = False):
         self.active, self.auto, self.watch, self.show_result = False, False, None, True
+        self.look = None
         self.next = 0
         self._say(text, bad)
         self.alarms.log("SYSTEM", f"Pick test: {text}")

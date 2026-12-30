@@ -49,6 +49,9 @@ tablet drawings + camera photos + MNIST/EMNIST -> training/ -> model.onnx -> lab
 | `arm_link.py` | ROS side of the HMI: receives the arm's state, sends commands, detects a lost connection |
 | `protocol.py` | Topic names, command texts, reading the JSON messages |
 | `kinematics.py` | Same FK/IK as the firmware, to draw the arm and check targets before sending |
+| `so101.py` | SO-101 kinematics from its official URDF (`data/so101_new_calib.urdf`): forward, and inverse that reaches the position and prefers the gripper pointing down; lerobot calibration units |
+| `feetech.py` | Feetech STS servo bus (the SO-101's STS3215s): ping, read, write, sync write |
+| `so101_node.py` | SO-101 driver with the ESP32 arm's ROS interface (`arm:=so101`): straight and joint moves, gripper, STOP/E-STOP, standing-still correction of the servos' 1-2 deg shortfall |
 | `config.py` | Arm lengths, limits and HMI settings (arm values must match `Config.hpp`) |
 | `alarms.py` | Alarm life cycle and event journal (ISA-18.2) |
 | `camera.py` | Receives the camera image from ROS |
@@ -57,6 +60,7 @@ tablet drawings + camera photos + MNIST/EMNIST -> training/ -> model.onnx -> lab
 | `widgets/control_panel.py` | Manual control: targets, typed joint angles, jog, gripper, speed, HOME, STOP |
 | `pick_sequence.py`, `widgets/pick_dialog.py` | Pick test: the steps and their checks; the window that runs them |
 | `auto_calibration.py`, `widgets/calib_dialog.py` | Automatic camera calibration: the plan of moves; the window with picture, points and result |
+| `arm_check.py`, `widgets/arm_check_dialog.py` | Arm check: poses for the gripper bolts, FK of their midpoint, errors against the camera, fit of joint offsets and link lengths; the window (also opens the lens tool) |
 | `widgets/process_panel.py` | Live values: position, joints, servos, gripper, Wi-Fi signal |
 | `widgets/workspace_view.py` | Drawing of the arm from above and from the side |
 | `widgets/camera_view.py` | Camera picture |
@@ -73,6 +77,10 @@ tablet drawings + camera photos + MNIST/EMNIST -> training/ -> model.onnx -> lab
 | `cnn.py` | Runs the trained CNN with OpenCV; reads each label at 16 angles and averages |
 | `label_node.py` | Runs `labels.py`, `cnn.py` and `table_map.py` on every frame; publishes each label's class, confidence and position in mm, and the annotated picture |
 | `table_map.py` | Converts pixels to mm on the table (affine or homography); saves and loads the calibration |
+| `camera_model.py` | Full camera model: lens and camera position; pixel → 3-D ray → point at any height |
+| `lens_calib_node.py` | Window: lens from checkerboard views, then camera position from the ArUco paper on the table |
+| `markers.py` | Finds the ArUco markers of the paper on the table (for the camera position) |
+| `bolts.py` | Finds the two Phillips bolt heads on the gripper near where FK says (arm check reference) |
 | `calibrate_node.py` | Window to calibrate: touch a point with the arm, click it in the picture, see the error |
 | `capture_node.py` | Window to collect labelled camera photos for training |
 | `launch/system.launch.py` | Starts everything: micro-ROS agent, camera (phone or webcam), label reading, HMI |

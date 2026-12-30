@@ -102,8 +102,9 @@ def cmd_movej(x, y, z) -> str:
     return f"MOVEJ {_f(x)} {_f(y)} {_f(z)}"
 
 
-def cmd_joint(j1, j2, j3) -> str:
-    return f"JOINT {_f(j1)} {_f(j2)} {_f(j3)}"
+def cmd_joint(*q) -> str:
+    """3 joints (ESP32 arm; the SO-101 keeps its wrist) or 5 (SO-101: pan, lift, elbow, wrist, roll)."""
+    return "JOINT " + " ".join(_f(v) for v in q)
 
 
 def cmd_jog(dx, dy, dz) -> str:

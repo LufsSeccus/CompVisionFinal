@@ -28,10 +28,13 @@ GRIP_PAUSE_MS = 600      # the servo arrives a little after the commanded angle
 
 
 class Picture(QWidget):
-    """Live camera picture with the measured points."""
+    """Live camera picture with the measured points. clicked(u, v): a click, in picture (frame)
+    coordinates."""
+    clicked = pyqtSignal(float, float)
 
     def __init__(self):
         super().__init__()
+        self._geo = None
         self.setMinimumSize(640, 360)
         self.img = None
         self.frame = (1280, 720)             # size the marks refer to
@@ -50,6 +53,7 @@ class Picture(QWidget):
         w, h = self.img.width() * s, self.img.height() * s
         x0, y0 = (self.width() - w) / 2, (self.height() - h) / 2
         p.drawImage(self.rect().adjusted(int(x0), int(y0), -int(x0), -int(y0)), self.img)
+        self._geo = (x0, y0, w, h)
         at = lambda u, v: QPointF(x0 + u * w / self.frame[0], y0 + v * h / self.frame[1])
         p.setPen(QPen(QColor("#FFFFFF"), 1, Qt.DashLine))
         for u, v in self.now:
@@ -65,6 +69,15 @@ class Picture(QWidget):
                 p.drawLine(c + QPointF(-8, 0), c + QPointF(8, 0))
                 p.drawLine(c + QPointF(0, -8), c + QPointF(0, 8))
             p.drawText(c + QPointF(10, -8), text)
+
+
+    def mousePressEvent(self, ev):
+        if self._geo is None:
+            return
+        x0, y0, w, h = self._geo
+        u, v = (ev.x() - x0) * self.frame[0] / w, (ev.y() - y0) * self.frame[1] / h
+        if 0 <= u < self.frame[0] and 0 <= v < self.frame[1]:
+            self.clicked.emit(float(u), float(v))
 
 
 class CalibDialog(QDialog):

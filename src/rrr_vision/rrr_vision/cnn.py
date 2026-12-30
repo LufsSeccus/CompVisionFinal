@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 
 CLASSES = ["1", "2", "3", "4", "A", "B", "C"]
-DEFAULT_MODEL = Path.home() / "ros2_ws/src/CompVisionFinal/training/runs/v2/model.onnx"
+DEFAULT_MODEL = Path.home() / "ros2_ws/src/CompVisionFinal/training/runs/v4/model.onnx"   # see README "Runs so far"
 
 
 def rotations(img28: np.ndarray, n: int) -> np.ndarray:

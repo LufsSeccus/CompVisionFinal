@@ -82,6 +82,31 @@ def _outline_ok(w, h, area, side_px) -> tuple[bool, float]:
             and long_ / max(short, 1.0) < 1.6 and fill > 0.8), fill
 
 
+def _square(contour) -> bool:
+    """Only square-cornered bright spots are labels: the outline simplifies to 4 corners, convex, each
+    within 8 deg of square (labels: within 4), no longer than 1.45:1 (ruled lines can split a label into a part), and
+    the outline matches those 4 corners (area within 0.88-1.15 of theirs). A round or oval spot
+    also simplifies to 4 corners, but its area is ~1.5x that of the quad inside it; a skewed scrap
+    has corners 10-13 deg off; a strip is too long."""
+    peri = cv2.arcLength(contour, True)
+    approx = cv2.approxPolyDP(contour, 0.06 * peri, True)
+    if len(approx) != 4 or not cv2.isContourConvex(approx):
+        return False
+    quad = cv2.contourArea(approx)
+    if quad <= 0 or not 0.88 <= cv2.contourArea(contour) / quad <= 1.15:
+        return False
+    (_, (w, h), _) = cv2.minAreaRect(contour)
+    if max(w, h) > 1.45 * max(min(w, h), 1.0):
+        return False
+    p = approx.reshape(4, 2).astype(float)
+    for i in range(4):
+        a, b = p[i - 1] - p[i], p[(i + 1) % 4] - p[i]
+        ang = np.degrees(np.arccos(np.clip(a @ b / (np.linalg.norm(a) * np.linalg.norm(b)), -1, 1)))
+        if abs(ang - 90) > 8:
+            return False
+    return True
+
+
 def _stands_out(hsv, reg, box, side_px, top) -> bool:
     """Paper differs from what lies directly around it: clearly brighter (dark or dim
     background), or clearly less colourful and among the brightest things (bright wood)."""
@@ -125,7 +150,7 @@ def _candidates(bgr, hsv, mask, side_px, top):
         rect = cv2.minAreaRect(c)
         area = cv2.contourArea(c)
         ok, fill = _outline_ok(*rect[1], area, side_px)
-        if ok and _stands_out(hsv, reg, cv2.boxPoints(rect), side_px, top):
+        if ok and _square(c) and _stands_out(hsv, reg, cv2.boxPoints(rect), side_px, top):
             good.append((fill * area ** 0.5, fill, rect))
         else:
             bad.append((fill, rect))

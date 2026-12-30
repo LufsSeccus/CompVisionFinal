@@ -20,13 +20,14 @@ def test_to_mnist_matches_training():
         assert np.array_equal(to_mnist(img), imaging.to_mnist(img))
 
 
-def _scene(angle=25.0, side=90):
-    """Brown table, one ruled white label with a dark '7'-ish stroke, rotated."""
+def _scene(angle=25.0, side=90, stroke=True):
+    """Brown table, one ruled white label with a dark '7'-ish stroke (or none), rotated."""
     img = np.full((400, 600, 3), (25, 50, 85), np.uint8)                # wood, BGR (V 85)
     lab = np.full((side, side, 3), (150, 150, 150), np.uint8)           # grey-white paper
     for y in range(12, side, 18):
         cv2.line(lab, (0, y), (side, y), (160, 140, 130), 1)            # pale blue ruling
-    cv2.polylines(lab, [np.int32([[25, 25], [65, 25], [40, 70]])], False, (60, 60, 60), 3)
+    if stroke:
+        cv2.polylines(lab, [np.int32([[25, 25], [65, 25], [40, 70]])], False, (60, 60, 60), 3)
     M = cv2.getRotationMatrix2D((side / 2, side / 2), angle, 1.0)
     M[:, 2] += (300 - side / 2, 200 - side / 2)
     mask = cv2.warpAffine(np.full((side, side), 255, np.uint8), M, (600, 400))
@@ -47,8 +48,7 @@ def test_finds_rotated_label_and_ignores_ruling():
 
 
 def test_empty_label_and_wrong_sizes():
-    img = _scene()
-    img[150:250, 250:350] = (150, 150, 150)        # blank paper over it
+    img = _scene(stroke=False)                      # a blank label (paper pasted over it would not be square)
     labels = find_labels(img, side_px=90)
     assert len(labels) == 1 and labels[0].glyph28 is None
     assert find_labels(img, side_px=200) == []     # far too small for a 200 px label
